@@ -50,6 +50,7 @@ export function modalPagoAlternativo(m, alTerminar) {
     field('¿A cuántos meses pasas la diferencia?', fMeses, 'full'),
     field('Tasa de interés M.V. % (la de tu extracto)', fTasa), field('Cuota mensual (ajústala si Rappi dice otra)', fCuota),
     info,
+    pa ? h('div', { class: 'card-sub full' }, 'Si antes del próximo corte pagas el resto (hasta completar el pago mínimo), Rappi ya no hace las cuotas: pulsa «Quitar pago alternativo» y el pago vuelve al mínimo completo.') : null,
   ], {
     guardar: pa ? 'Guardar cambios' : 'Hacer pago alternativo',
     onSave: () => {

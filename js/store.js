@@ -1376,10 +1376,12 @@ export function quitarPagoAlternativo(movId) {
   if (!m || !m.pagoAlternativo) return;
   const t = tarjetaDelPago(m);
   if (t) t.planes = t.planes.filter((pl) => pl.pagoAlternativo !== m.id);
-  const { antes } = m.pagoAlternativo;
+  // Vuelve el pago completo: el pago mínimo que dijo Rappi (es el valor real; incluye intereses y cargos que la app no conoce). Sirve también si
+  // antes del siguiente corte pagaste el resto: Rappi ya no hace las cuotas.
+  const { minimo } = m.pagoAlternativo;
   delete m.pagoAlternativo;
-  if (antes && antes.montoManual) m.montoManual = true; else delete m.montoManual; // sin valor a mano, vuelve a seguir las compras de la tarjeta
-  updateMov(m.id, { monto: antes ? antes.monto : m.monto });
+  m.montoManual = true;
+  updateMov(m.id, { monto: minimo });
 }
 
 // ---------- ADDI: compras en cuotas con interés que se pagan en fechas fijas ----------
