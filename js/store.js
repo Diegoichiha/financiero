@@ -285,6 +285,29 @@ function migrate(d) {
     d.config.migraciones.push('pagos-valores-2026-11');
     cambio = true;
   }
+  if (!d.config.migraciones.includes('tarjeta-duplicada-2026-12')) {
+    // Una tarjeta tiene UNA sola factura (p. ej. «TC Rappi»). Si otro recurrente quedó marcado como "pago de tarjeta" (Adobe Suite, que se paga CON
+    // la tarjeta), copiaba el valor de toda la factura, no dejaba cambiarlo y se contaba dos veces: pasa a "Se paga con: la tarjeta" y recupera su valor.
+    for (const t of d.tarjetas || []) {
+      const facturas = d.plantillas.filter((p) => p.tarjeta === t.id);
+      if (facturas.length < 2) continue;
+      const real = facturas.find((p) => p.id === 'p-tc-rappi') || facturas.find((p) => /\b(tc|tarjeta)\b/i.test(p.concepto)) || facturas[0];
+      for (const p of facturas) {
+        if (p === real) continue;
+        delete p.tarjeta;
+        const lista = Array.isArray(p.pagos) && p.pagos.length ? p.pagos : [{ dia: p.dia || null, monto: p.monto }];
+        p.pagos = lista.map((x) => ({ ...x, con: x.con || '@tc:' + t.id }));
+        p.auto = true;
+        for (const m of d.movimientos) {
+          if (m.plantillaId !== p.id || m.estado !== 'pendiente') continue;
+          m.monto = montoPago(p, m.nPago || 0) || p.monto;
+          delete m.montoManual;
+        }
+      }
+    }
+    d.config.migraciones.push('tarjeta-duplicada-2026-12');
+    cambio = true;
+  }
   return cambio;
 }
 

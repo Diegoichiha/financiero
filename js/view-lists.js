@@ -34,7 +34,7 @@ function editarPlantilla(p) {
   const fConcepto = h('input', { type: 'text', value: p.concepto, placeholder: 'Ej. Netflix' });
   const fCat = select(catOpts('recurrente'), p.categoria);
   const fCentro = select(centroOpts(), p.centro);
-  const fTarjeta = select([{ value: '', label: 'No es pago de tarjeta' }, ...state.data.tarjetas.map((x) => ({ value: x.id, label: x.nombre }))], p.tarjeta || '');
+  const fTarjeta = select([{ value: '', label: 'No (si se paga CON la tarjeta, elígela arriba en «Se paga con»)' }, ...state.data.tarjetas.map((x) => ({ value: x.id, label: `Sí, es la factura de ${x.nombre}` }))], p.tarjeta || '');
   const fAuto = h('input', { type: 'checkbox', checked: !!p.auto });
   const fCuenta = select([{ value: '', label: 'Sin cuenta asociada' }, ...state.data.cuentas.map((c) => ({ value: c.id, label: `${c.proveedor} · ${c.referencia}` }))], p.cuenta || '');
 
@@ -78,7 +78,7 @@ function editarPlantilla(p) {
     h('div', { class: 'full' }, titulo, lista, btnAgregar,
       h('div', { class: 'card-sub', style: { marginTop: '6px' } }, 'Si eliges una cuenta o la tarjeta, ese pago se registra solo el día de pago y se descuenta de ahí. Con «La elijo al pagar» lo marcas tú cuando pagues.')),
     h('label', { class: 'switch full' }, fAuto, 'Incluir automáticamente cada mes'),
-    field('Pago de tarjeta (solo si este pago es el de una tarjeta: el valor sale de sus compras y cuotas)', fTarjeta, 'full'),
+    field('¿Es la factura de una tarjeta? (como «TC Rappi»: su valor sale de las compras y cuotas de la tarjeta)', fTarjeta, 'full'),
     field('Número de cuenta del proveedor (para copiarlo al pagar)', fCuenta, 'full'),
   ], {
     onSave: () => {
@@ -88,6 +88,9 @@ function editarPlantilla(p) {
       if (n > 1 && pagos.some((x) => !x.dia)) return 'Escribe el día de cada pago.';
       if (n > 1 && new Set(pagos.map((x) => x.dia)).size !== n) return 'Cada pago del mes debe ser en un día distinto.';
       if (fTarjeta.value && n > 1) return 'El pago de una tarjeta es uno solo al mes.';
+      // Una tarjeta tiene UNA sola factura: otro recurrente marcado así copiaría el valor de toda la factura y se contaría dos veces.
+      const otraFactura = fTarjeta.value && state.data.plantillas.find((x) => x.id !== p.id && x.tarjeta === fTarjeta.value);
+      if (otraFactura) return `«${otraFactura.concepto}» ya es la factura de esa tarjeta. Si «${fConcepto.value.trim()}» se paga CON la tarjeta, elígela arriba en «Se paga con» y deja aquí «No».`;
       if (pagos.some((x) => x.con && !x.dia)) return 'Si el pago se hace solo con una cuenta o la tarjeta, escribe su día.';
       const orden = [...pagos].sort((a, b) => (a.dia || 0) - (b.dia || 0));
       const nueva = { ...p, concepto: fConcepto.value.trim(), monto: orden[0].monto, dia: orden[0].dia || null, categoria: fCat.value, centro: fCentro.value, cuenta: fCuenta.value, tarjeta: fTarjeta.value };
@@ -456,6 +459,8 @@ export function editarMov(m) {
     onSave: () => {
       const r = f.read(); if (typeof r === 'string') return r;
       const antes = m.cuentaId;
+      // Un pago recurrente pendiente cuyo valor cambias a mano conserva ese valor (no lo vuelve a pisar el catálogo ni la tarjeta).
+      if (m.plantillaId && m.estado === 'pendiente' && Math.round(r.monto) !== Math.round(m.monto)) r.montoManual = true;
       updateMov(m.id, r);
       recordarCuenta('gasto', r.concepto, r.cuentaId);
       if (r.estado === 'pagado' && r.cuentaId && r.cuentaId !== antes) toast(avisoCuenta('gasto', r.monto, r.cuentaId, m));
