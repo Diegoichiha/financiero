@@ -3,7 +3,7 @@ import {
   h, money, num, uid, todayISO, nowHHMM, monthEnd, addMonths, dayShort, monthName, pad, download, pct,
 } from './util.js';
 import {
-  state, TIPOS, TIPO, hooks, curMes, curRange, visibleMovs, visibleIngresos, sum, categoria, centroNombre, cuentaById, ordenPago, marcaPago,
+  state, TIPOS, TIPO, hooks, curMes, curRange, shiftPeriod, visibleMovs, visibleIngresos, sum, categoria, centroNombre, cuentaById, ordenPago, marcaPago,
   instancia, instancias, diasDe, pagosDe, conPago, nombrePago, quitarPendientes, incluirPlantilla, quitarPlantilla, fechaPlantilla, savePlantilla, delPlantilla, marcarPagado, ingresoMinimo,
   addMov, updateMov, delMov, addIngreso, updateIngreso, delIngreso, saveFuente, delFuente, save,
   planGasto, setEsperado, addEsperado, delEsperado, setCobros, cuentaSugerida, recordarCuenta,
@@ -538,13 +538,23 @@ export function renderMovimientos(root) {
         h('thead', {}, h('tr', {}, ['Fecha', 'Concepto', 'Categoría', 'Tipo', 'Centro', 'Medio'].map((t) => h('th', {}, t)), h('th', { class: 'r' }, 'Monto'), h('th', {}, 'Estado'), h('th'))),
         h('tbody', {},
           ...pagados.map(fila),
+          !pagados.length && !filtros.soloPend ? h('tr', {}, h('td', { colspan: 9 }, sinPagados())) : null,
           pendientes.length ? h('tr', { class: 'periodo' }, h('td', { colspan: 9 },
             h('b', {}, `Por pagar · ${pendientes.length} pendiente${pendientes.length === 1 ? '' : 's'}`),
             h('div', { class: 'card-sub num' }, `${money(sum(pendientes))} · por fecha de vencimiento, aparte de lo ya pagado`))) : null,
           ...pendientes.map(fila)),
         h('tfoot', {}, h('tr', {}, h('td', { colspan: 6 }, `${lista.length} movimiento${lista.length === 1 ? '' : 's'}`), h('td', { class: 'r' }, money(sum(lista))), h('td'), h('td')))))
-      : h('div', { class: 'empty' }, h('div', {}, todos.length ? 'Ningún movimiento coincide con el filtro.' : 'Aún no hay movimientos en este periodo.')));
+      : h('div', { class: 'empty' }, todos.length ? h('div', {}, 'Ningún movimiento coincide con el filtro.') : sinPagados()));
   };
+  // Al empezar un mes la lista de pagados está vacía: lo del mes anterior sigue ahí, a un clic.
+  function sinPagados() {
+    const nombre = (iso) => monthName(iso).split(' ')[0].toLowerCase();
+    const ant = addMonths(range.from, -1);
+    const esMes = state.period.mode === 'mes';
+    return h('div', { class: 'row', style: { gap: '10px', alignItems: 'center' } },
+      h('span', { class: 'muted' }, esMes ? `Aún no hay gastos pagados en ${nombre(range.from)}. Los de ${nombre(ant)} siguen guardados en ese mes.` : 'Aún no hay gastos pagados esta semana.'),
+      h('button', { class: 'btn sm', onclick: () => { shiftPeriod(-1); hooks.rerender(); } }, esMes ? `Ver ${nombre(ant)}` : 'Ver la semana anterior'));
+  }
 
   const buscar = h('input', { type: 'search', placeholder: 'Buscar concepto, categoría o nota…', value: filtros.q, 'aria-label': 'Buscar', style: { minWidth: '240px' } });
   buscar.addEventListener('input', () => { filtros.q = buscar.value; pintar(); });

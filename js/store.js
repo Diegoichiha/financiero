@@ -868,6 +868,25 @@ export function sincronizarAutomaticos() {
       cambio = true;
     }
   }
+  // Al empezar un mes, los recurrentes que tuviste el mes anterior se incluyen solos como PENDIENTES (no descuentan nada): así el Resumen, Gastos y
+  // "Falta por pagar" del Plan los cuentan desde el día 1. Una sola vez por mes (`config.arrastreMeses`): el que no aplique se quita en Recurrentes
+  // y no vuelve. Los automáticos ya se incluyen solos arriba.
+  const mesHoy = hoy.slice(0, 7);
+  D.config.arrastreMeses ||= [];
+  if (!D.config.arrastreMeses.includes(mesHoy)) {
+    const ant = addMonths(mesHoy + '-01', -1).slice(0, 7);
+    const traidos = [];
+    for (const p of D.plantillas) {
+      if (p.auto || excl.has(`p:${p.id}|${mesHoy}`)) continue;
+      if (!D.movimientos.some((m) => m.plantillaId === p.id && (m.mes || m.fecha.slice(0, 7)) === ant)) continue;
+      let nuevo = false;
+      for (let k = 0; k < nPagosDe(p); k++) if (!instancia(p.id, mesHoy, k)) { crearInstancia(p, mesHoy, k); nuevo = true; }
+      if (nuevo) traidos.push(p);
+    }
+    D.config.arrastreMeses.push(mesHoy);
+    if (traidos.length) state.avisoArrastre = { n: traidos.length, de: ant, a: mesHoy };
+    cambio = true;
+  }
   // Pagos recurrentes con "Se paga con" (una cuenta o la tarjeta): llegado el día, quedan pagados solos y salen de esa cuenta (o entran como compra de
   // la tarjeta). Una sola vez por pago, y solo del mes en curso en adelante: si los devuelves a pendiente, no se repiten. Los que se eligen al pagar
   // ("La elijo al pagar") y los pagos de tarjeta siguen siendo manuales.

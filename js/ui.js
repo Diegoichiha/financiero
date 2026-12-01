@@ -3,7 +3,7 @@ import { h, num } from './util.js';
 
 // ---------- Aviso ----------
 let toastEl, toastTimer;
-export function toast(msg) {
+export function toast(msg, ms = 1800) {
   if (!toastEl) {
     toastEl = h('div', { class: 'toast', role: 'status' });
     document.body.append(toastEl);
@@ -11,7 +11,7 @@ export function toast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1800);
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), ms);
 }
 
 export async function copiar(texto) {

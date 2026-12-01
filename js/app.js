@@ -194,6 +194,12 @@ function render() {
     state.avisoPagoAuto = null;
     toast('Pago automático: ' + lista.map((x) => `${x.concepto} ${money(x.monto)}${x.gmf ? ` + ${money(x.gmf)} de 4x1000` : ''} de ${x.cuenta}`).join(' · '));
   }
+  if (state.avisoArrastre) {
+    const { n, de, a } = state.avisoArrastre;
+    state.avisoArrastre = null;
+    const mesN = (ym) => monthName(ym + '-01').split(' ')[0].toLowerCase();
+    toast(`Se incluyeron en ${mesN(a)} los ${n} recurrentes que tenías en ${mesN(de)} (pendientes). Quita en Recurrentes los que no apliquen.`, 6000);
+  }
   if (state.avisoAuto) {
     const { n, por } = state.avisoAuto;
     state.avisoAuto = null;
