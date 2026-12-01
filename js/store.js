@@ -308,6 +308,12 @@ function migrate(d) {
     d.config.migraciones.push('tarjeta-duplicada-2026-12');
     cambio = true;
   }
+  if (!d.config.migraciones.includes('gmf-bbva-2026-12')) {
+    // BBVA también cobra el 4x1000 (Diego, 1-dic-2026): como en Bancolombia, aplica a los pagos NUEVOS que salgan de ella (lo anterior no cambia).
+    for (const c of d.cuentasDinero) if (/bbva/i.test(c.nombre)) c.gmf = true;
+    d.config.migraciones.push('gmf-bbva-2026-12');
+    cambio = true;
+  }
   return cambio;
 }
 
