@@ -2,7 +2,7 @@
 import {
   uid, pad, parse, monthName, MESES_C, todayISO, nowHHMM, monthStart, monthEnd, addDays, addMonths, weekStart, daysInMonth, mulberry32,
 } from './util.js';
-import { extractoPagadoEn, corteDeFecha, pagoDeCorte, corteMasN } from './creditos.js';
+import { extractoPagadoEn, corteDeFecha, pagoDeCorte, corteMasN, corteDelPago } from './creditos.js';
 
 export const TIPOS = [
   { id: 'recurrente', nombre: 'Recurrentes', corto: 'Recurrente', cssVar: 'var(--s1)' },
@@ -891,6 +891,12 @@ export function sincronizarAutomaticos() {
     const est = extractoPagadoEn(tj, m.mes).total;
     if (est > 0 && Math.round(est) !== Math.round(m.monto)) { m.monto = est; cambio = true; }
   }
+  // Un pago alternativo cuyo pago de tarjeta ya no existe (se quitó del mes o se borró): su saldo refinanciado se quita también.
+  for (const t of D.tarjetas) {
+    const n = (t.planes || []).length;
+    t.planes = (t.planes || []).filter((pl) => !pl.pagoAlternativo || D.movimientos.some((m) => m.id === pl.pagoAlternativo));
+    if (t.planes.length !== n) cambio = true;
+  }
   return cambio;
 }
 
@@ -1330,6 +1336,50 @@ export function pagarConTarjeta(id, tid, { fecha, auto = false } = {}) {
   m.medio = 'Tarjeta ' + t.nombre;
   save();
   return { ...r, tarjeta: t };
+}
+
+// ---------- Pago alternativo de la tarjeta (RappiCard) ----------
+// Rappi deja pagar menos que el pago mínimo total: lo que no se paga (mínimo − alternativo) se pasa a cuotas fijas (12, 24, 36, 48 o 60 meses) a la
+// tasa vigente, y la primera cuota llega en el SIGUIENTE extracto. En la app: el pago de la tarjeta de ese mes queda con el valor del pago alternativo
+// y la diferencia entra como compra a cuotas de la tarjeta (`plan.pagoAlternativo` = id del pago). Se puede cambiar o quitar.
+export function tarjetaDelPago(m) {
+  const p = m && m.plantillaId && state.data.plantillas.find((x) => x.id === m.plantillaId);
+  return p && p.tarjeta ? tarjetaById(p.tarjeta) || null : null;
+}
+// El pago de la tarjeta que se hace en el mes `ym` (el que paga el extracto de su corte anterior).
+export function pagoTarjetaDelMes(tid, ym) {
+  return state.data.movimientos.find((m) => (m.mes || m.fecha.slice(0, 7)) === ym && tarjetaDelPago(m)?.id === tid) || null;
+}
+export function aplicarPagoAlternativo(movId, { minimo, alternativo, meses, tasaMV, cuota }) {
+  const m = state.data.movimientos.find((x) => x.id === movId);
+  const t = tarjetaDelPago(m);
+  if (!m || !t) return null;
+  const antes = m.pagoAlternativo ? m.pagoAlternativo.antes : { monto: m.monto, montoManual: !!m.montoManual };
+  if (m.pagoAlternativo) t.planes = t.planes.filter((pl) => pl.pagoAlternativo !== m.id);
+  const ym = m.mes || m.fecha.slice(0, 7);
+  const corte = corteDelPago(ym, t); // el extracto que se paga ahora; la primera cuota llega en el siguiente
+  const refinanciado = Math.max(0, Math.round(minimo - alternativo));
+  const pago = pagoDeCorte(corte, t);
+  const plan = {
+    id: uid(), concepto: `Saldo refinanciado (pago alternativo del ${Number(pago.slice(8))} ${MESES_C[Number(pago.slice(5, 7)) - 1]})`,
+    cuota: Math.round(cuota), cuotas: meses, pagadas: 0, corteRef: corte, tasaMV, valor: refinanciado, categoria: 'deudas', pagoAlternativo: m.id,
+  };
+  t.planes.push(plan);
+  t.tasaMV = tasaMV; // se propone la próxima vez
+  m.pagoAlternativo = { minimo: Math.round(minimo), alternativo: Math.round(alternativo), refinanciado, meses, tasaMV, cuota: plan.cuota, planId: plan.id, antes };
+  m.montoManual = true;
+  updateMov(m.id, { monto: Math.round(alternativo) }); // si ya estaba pagado desde una cuenta, la cuenta se ajusta sola
+  return { plan, pago: pagoDeCorte(corteMasN(corte, t, 1), t) };
+}
+export function quitarPagoAlternativo(movId) {
+  const m = state.data.movimientos.find((x) => x.id === movId);
+  if (!m || !m.pagoAlternativo) return;
+  const t = tarjetaDelPago(m);
+  if (t) t.planes = t.planes.filter((pl) => pl.pagoAlternativo !== m.id);
+  const { antes } = m.pagoAlternativo;
+  delete m.pagoAlternativo;
+  if (antes && antes.montoManual) m.montoManual = true; else delete m.montoManual; // sin valor a mano, vuelve a seguir las compras de la tarjeta
+  updateMov(m.id, { monto: antes ? antes.monto : m.monto });
 }
 
 // ---------- ADDI: compras en cuotas con interés que se pagan en fechas fijas ----------

@@ -4,8 +4,9 @@ import {
 } from './util.js';
 import {
   state, hooks, tarjetaById, saveCompraTarjeta, delCompraTarjeta, savePlanTarjeta, delPlanTarjeta, saveTarjetaConfig,
-  saveCredito, delCredito, categoria, sum, saveAddi, delAddi, estadoAddi, fechaCuotaAddi,
+  saveCredito, delCredito, categoria, sum, saveAddi, delAddi, estadoAddi, fechaCuotaAddi, pagoTarjetaDelMes, quitarPagoAlternativo,
 } from './store.js';
+import { modalPagoAlternativo } from './pago-alternativo.js';
 import {
   corteDeFecha, pagoDeCorte, corteMasN, extracto, proyeccion, estadoPlan, cuotaPmt, amortizacion, mesesEntre,
 } from './creditos.js';
@@ -98,7 +99,10 @@ function modalPlan(t, plan) {
       });
       hooks.rerender();
     },
-    peligro: { label: 'Eliminar', fn: () => { delPlanTarjeta(t.id, plan.id); hooks.rerender(); } },
+    // Si nació de un pago alternativo, quitarla deshace el pago alternativo (vuelve el pago completo de ese mes).
+    peligro: plan.pagoAlternativo
+      ? { label: 'Quitar pago alternativo', fn: () => { quitarPagoAlternativo(plan.pagoAlternativo); hooks.rerender(); } }
+      : { label: 'Eliminar', fn: () => { delPlanTarjeta(t.id, plan.id); hooks.rerender(); } },
   });
 }
 
@@ -219,6 +223,26 @@ export function renderCreditos(root) {
       h('div', { class: 'row', style: { gap: '4px', flexWrap: 'nowrap' } }, h('span', { class: 'amt num' }, money(x.plan.cuota)),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Editar ' + x.plan.concepto, onclick: () => modalPlan(t, x.plan) }, '✎')));
 
+    // El pago del extracto que ya cerró (p. ej. el del 1 dic, corte 19 nov): mientras está pendiente se puede hacer el pago alternativo.
+    const corteCerrado = corteMasN(corte, t, -1);
+    const pagoCerrado = pagoDeCorte(corteCerrado, t);
+    const mp = pagoTarjetaDelMes(t.id, pagoCerrado.slice(0, 7));
+    const pa = mp && mp.pagoAlternativo;
+    const bloquePago = mp && (mp.estado === 'pendiente' || pa)
+      ? h('div', { class: 'callout pago-tc' },
+        h('div', { class: 'name' }, `Pago del ${fechaCorta(pagoCerrado)}${pa ? ' · pago alternativo' : ''}`),
+        h('span', { class: 'amt num' }, money(mp.monto)),
+        h('div', { class: 'card-sub sub' }, pa
+            ? (() => { const pl = t.planes.find((x) => x.id === pa.planId) || { cuotas: pa.meses, cuota: pa.cuota };
+              return `El mínimo era ${money(pa.minimo)}: ${money(pa.refinanciado)} pasan a ${pl.cuotas} cuotas de ${money(pl.cuota)} desde el pago del ${fechaCorta(ex.pago)}.`; })()
+            : `Extracto del corte ${fechaCorta(corteCerrado)} · pendiente. Si no te alcanza, Rappi deja hacer un pago alternativo (menor) y pasar el resto a cuotas.`),
+        h('div', { class: 'row acciones' },
+          h('button', { class: 'btn sm', onclick: () => modalPagoAlternativo(mp) }, pa ? 'Cambiar pago alternativo' : 'Pago alternativo'),
+          mp.estado === 'pendiente'
+            ? h('button', { class: 'btn sm primary', title: 'Marcar como pagado y elegir la cuenta', onclick: () => pagarMov(mp) }, 'Ya lo pagué')
+            : h('span', { class: 'card-sub' }, `Pagado ✓ ${fechaCorta(mp.fecha)}`)))
+      : null;
+
     cards.push(h('section', { class: 'card w3' },
       h('div', { class: 'card-head' },
         h('div', {}, h('div', { class: 'card-title' }, t.nombre),
@@ -226,6 +250,7 @@ export function renderCreditos(root) {
         h('div', { class: 'row', style: { gap: '4px' } },
           h('button', { class: 'btn ghost sm', onclick: () => modalConfigTarjeta(t) }, 'Datos'),
           h('button', { class: 'btn primary', onclick: () => modalCompra(t) }, '+ Agregar compra'))),
+      bloquePago,
       h('div', { class: 'card-sub' }, `Próximo pago: ${fechaLarga(ex.pago)} (corte ${fechaCorta(corte)})`),
       h('div', { class: 'tile-value num', style: { fontSize: '34px' } }, money(ex.total)),
       h('div', { class: 'card-sub num' }, `Compras ${money(ex.totalCompras)} + cuotas ${money(ex.totalCuotas)}`),
@@ -262,7 +287,7 @@ export function renderCreditos(root) {
         ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
           h('thead', {}, h('tr', {}, h('th', {}, 'Concepto'), h('th', { class: 'r' }, 'Cuota'), h('th', { class: 'r' }, 'Próxima'), h('th', { class: 'r' }, 'Restan'), h('th', { class: 'r' }, 'Por pagar'), h('th', { class: 'r' }, 'Tasa M.V.'), h('th'))),
           h('tbody', {}, activos.map(({ p, e }) => h('tr', {},
-            h('td', {}, p.concepto), h('td', { class: 'r' }, money(p.cuota)), h('td', { class: 'r' }, `${e.nActual} de ${p.cuotas}`),
+            h('td', {}, p.concepto, p.pagoAlternativo ? h('div', { class: 'card-sub' }, `Diferencia de ${money(p.valor)} pasada a cuotas`) : null), h('td', { class: 'r' }, money(p.cuota)), h('td', { class: 'r' }, `${e.nActual} de ${p.cuotas}`),
             h('td', { class: 'r' }, String(e.restantes)), h('td', { class: 'r' }, money(e.porPagar)), h('td', { class: 'r' }, p.tasaMV ? tasaTxt(p.tasaMV) : '—'),
             h('td', {}, h('button', { class: 'btn ghost icon', 'aria-label': 'Editar ' + p.concepto, onclick: () => modalPlan(t, p) }, '✎')))))))
         : h('div', { class: 'muted' }, 'No hay compras a cuotas activas. Al agregar una compra con más de 1 cuota aparece aquí.')));

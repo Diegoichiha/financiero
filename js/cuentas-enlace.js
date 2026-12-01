@@ -2,9 +2,10 @@
 // Un ingreso con cuenta SUMA a esa cuenta; un pago con cuenta RESTA. Se deshace solo al editar, borrar o volver a pendiente.
 import { h, money, dayShort, todayISO } from './util.js';
 import {
-  state, hooks, marcarPagado, cuentaSugerida, recordarCuenta, cuentaDinero, esMedioSinCuenta, sum, gmfDe, conPago, pagarConTarjeta, tarjetaById,
+  state, hooks, marcarPagado, cuentaSugerida, recordarCuenta, cuentaDinero, esMedioSinCuenta, sum, gmfDe, conPago, pagarConTarjeta, tarjetaById, tarjetaDelPago,
 } from './store.js';
 import { modal, select, field, toast } from './ui.js';
+import { modalPagoAlternativo } from './pago-alternativo.js';
 
 export { esMedioSinCuenta };
 export const hayCuentas = () => state.data.cuentasDinero.length > 0;
@@ -38,9 +39,16 @@ export function pagarMov(m, alTerminar) {
   const inicial = con && (cuentaDinero(con) || (con.startsWith('@tc:') && tarjetaById(con.slice(4)))) ? con
     : esMedioSinCuenta(m.medio) ? '' : (m.cuentaId && cuentaDinero(m.cuentaId) ? m.cuentaId : cuentaSugerida('gasto', m.concepto));
   const sel = selectorCuenta(inicial, 'gasto', undefined, true);
-  modal(`¿Con qué pagaste «${m.concepto}»?`, [
+  // Si es el pago de la tarjeta de crédito, desde aquí mismo se puede hacer el pago alternativo (pagar menos y pasar el resto a cuotas).
+  let dlg = null;
+  const alt = tarjetaDelPago(m)
+    ? h('div', { class: 'card-sub full' }, m.pagoAlternativo ? `Es el pago alternativo (el mínimo era ${money(m.pagoAlternativo.minimo)}). ` : '¿No te alcanza para el pago completo? ',
+      h('button', { type: 'button', class: 'btn ghost sm', onclick: () => { dlg?.close(); dlg?.remove(); modalPagoAlternativo(m, alTerminar); } }, m.pagoAlternativo ? 'Cambiarlo' : 'Hacer el pago alternativo'))
+    : null;
+  dlg = modal(`¿Con qué pagaste «${m.concepto}»?`, [
     h('div', { class: 'card-sub full' }, `${money(m.monto)} · si es una cuenta, se descuenta de "Tengo hoy"; si es la tarjeta, entra en su extracto.`),
     field('Cuenta o tarjeta', sel, 'full'),
+    alt,
   ], {
     guardar: 'Marcar pagado',
     onSave: () => {

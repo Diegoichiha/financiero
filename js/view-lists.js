@@ -13,6 +13,7 @@ import { modal, confirmar, field, moneyInput, select, toast, copiar } from './ui
 import { medidor } from './charts.js';
 import { extractoPagadoEn, corteDeFecha, pagoDeCorte, cuotaPmt } from './creditos.js';
 import { selectorCuenta, esMedioSinCuenta, pagarMov, desmarcarPago, nombreCuenta, avisoCuenta, barraCuentas } from './cuentas-enlace.js';
+import { modalPagoAlternativo } from './pago-alternativo.js';
 
 const centroOpts = () => state.data.centros.map((c) => ({ value: c.id, label: c.nombre }));
 const catOpts = (tipo) => state.data.categorias.filter((c) => !tipo || c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre }));
@@ -196,7 +197,9 @@ export function renderRecurrentes(root) {
     const tj = pl.tarjeta && state.data.tarjetas.find((x) => x.id === pl.tarjeta);
     const est = tj ? extractoPagadoEn(tj, mes).total : 0;
     const montoCell = h('div', { class: 'monto-cell' }, monto,
-      est > 0 && (!inst || inst.estado === 'pendiente')
+      inst && inst.pagoAlternativo
+        ? h('button', { class: 'btn ghost sm', title: 'Ver o cambiar el pago alternativo', onclick: () => modalPagoAlternativo(inst) }, `Pago alternativo · mínimo ${money(inst.pagoAlternativo.minimo)}`)
+        : est > 0 && (!inst || inst.estado === 'pendiente')
         ? (inst && inst.montoManual && Math.round(inst.monto) !== Math.round(est)
           ? h('button', { class: 'btn ghost sm', title: 'Volver a seguir las compras de la tarjeta', onclick: () => { delete inst.montoManual; inst.monto = est; save(); hooks.rerender(); } }, `↻ Seguir tarjeta: ${money(est)}`)
           : h('span', { class: 'card-sub' }, `Según la tarjeta: ${money(est)}`))

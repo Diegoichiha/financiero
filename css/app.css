@@ -575,3 +575,10 @@ button.cta[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0
 .pago-fila select, .pago-fila input { min-width: 0; width: 100%; }
 .rec-row .nm .sub-pago { color: var(--ink-2); font-weight: 600; }
 @media (max-width: 560px) { .pago-fila { grid-template-columns: 52px 56px minmax(0, 1fr) 32px; } .pago-fila select { grid-column: 2 / -1; } .pago-cab { display: none; } }
+
+/* ---------- Pago de la tarjeta del mes y pago alternativo ---------- */
+.pago-tc { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin: 2px 0 6px; }
+.pago-tc .name { font-weight: 700; }
+.pago-tc .amt { font-weight: 700; font-size: 18px; }
+.pago-tc .sub, .pago-tc .acciones { grid-column: 1 / -1; }
+.pago-tc .acciones { gap: 6px; align-items: center; margin-top: 4px; }
