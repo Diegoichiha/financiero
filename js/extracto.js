@@ -32,7 +32,9 @@ function movimientosDeCuentas(ids) {
     if (ids.has(t.a)) agregar('traspaso', t, monto, `Llegó de ${nombre(t.de)}`, n, { cuentaId: t.a, lado: 1 });
   });
   const peso = { ingreso: 0, traspaso: 1, gasto: 2, ajuste: 3 };
-  const marca = (f) => `${f.fecha} ${f.hora || '00:00'}`;
+  // Lo que no tiene hora (pagos automáticos, o anotado con fecha de otro día) se acomoda dentro de su día así: los ingresos al comienzo y lo
+  // demás al final, para no mostrar un pago antes de la plata con la que se hizo.
+  const marca = (f) => `${f.fecha} ${f.hora || (f.clase === 'ingreso' ? '00:00' : '24:00')}`;
   return filas.sort((a, b) => marca(b).localeCompare(marca(a)) || b.reg - a.reg || peso[b.clase] - peso[a.clase] || b.orden - a.orden || (b.lado || 0) - (a.lado || 0));
 }
 

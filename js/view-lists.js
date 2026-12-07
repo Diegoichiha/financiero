@@ -178,8 +178,15 @@ export function renderRecurrentes(root) {
     if (k === 0) {
       chk.addEventListener('change', async () => {
         if (chk.checked) { incluirPlantilla(pl, mes); hooks.rerender(); return; }
-        if (todas.some((m) => m.estado === 'pagado') && !(await confirmar(`"${pl.concepto}" ya tiene pagos marcados como pagados. ¿Quitarlo de este mes?`, 'Quitar'))) { chk.checked = true; return; }
+        const pagados = todas.filter((m) => m.estado === 'pagado');
+        // Lo que salió de cada cuenta con esos pagos (con su 4x1000): es lo que vuelve si se quita.
+        const porCuenta = new Map();
+        for (const m of pagados) if (nombreCuenta(m.cuentaId)) porCuenta.set(m.cuentaId, (porCuenta.get(m.cuentaId) || 0) + (Number(m.monto) || 0) + gmfDe(m));
+        const vuelve = [...porCuenta].map(([id, v]) => `${money(v)} a ${nombreCuenta(id)}`).join(' y ');
+        const aviso = `"${pl.concepto}" ya tiene pagos marcados como pagados. Si lo quitas, esos pagos se borran${vuelve ? ` y vuelven ${vuelve}` : ''}. ¿Quitarlo de este mes?`;
+        if (pagados.length && !(await confirmar(aviso, 'Quitar'))) { chk.checked = true; return; }
         quitarPlantilla(pl, mes);
+        if (vuelve) toast(`Volvieron ${vuelve}`);
         hooks.rerender();
       });
     }

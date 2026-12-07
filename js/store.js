@@ -838,8 +838,11 @@ export function quitarPendientes(p, mes) {
   save();
 }
 
+// Quita el recurrente de ese mes con TODOS sus pagos. Los ya pagados se deshacen igual que al borrarlos: la plata vuelve a su cuenta.
 export function quitarPlantilla(p, mes) {
-  state.data.movimientos = state.data.movimientos.filter((m) => !(m.plantillaId === p.id && m.mes === mes));
+  const delMes = (m) => m.plantillaId === p.id && m.mes === mes;
+  for (const m of state.data.movimientos.filter(delMes)) { quitarCompraTarjetaDe(m); moverSaldo(efectoMov(m), -1); }
+  state.data.movimientos = state.data.movimientos.filter((m) => !delMes(m));
   if (p.auto) state.data.config.autoExcluidos.push(`p:${p.id}|${mes}`);
   save();
 }
