@@ -123,7 +123,7 @@ function migrate(d) {
   d.config.autoExcluidos ||= [];
   d.config.colchonPct ??= 10;
   d.medios ||= ['Efectivo', 'Débito', 'Transferencia', 'Otro'];
-  for (const k of ['centros', 'categorias', 'cuentas', 'plantillas', 'fuentesIngreso', 'movimientos', 'ingresos', 'mercadoHistorial', 'tarjetas', 'creditos', 'planIngresos', 'compromisos', 'cuentasDinero', 'rutinas', 'addi', 'ajustesSaldo']) d[k] ||= [];
+  for (const k of ['centros', 'categorias', 'cuentas', 'plantillas', 'fuentesIngreso', 'movimientos', 'ingresos', 'mercadoHistorial', 'tarjetas', 'creditos', 'planIngresos', 'compromisos', 'cuentasDinero', 'rutinas', 'addi', 'ajustesSaldo', 'traspasos']) d[k] ||= [];
   // Desde esta fecha los cambios de saldo hechos a mano quedan anotados (salen en el extracto de la cuenta).
   if (!d.config.ajustesDesde) { d.config.ajustesDesde = todayISO(); cambio = true; }
   d.config.planMaximo ??= true;
@@ -708,6 +708,7 @@ export function addMov(m) {
   // Un gasto pagado SIEMPRE se descuenta de una cuenta (salvo efectivo o tarjeta de crédito): si no se eligió, la sugerida.
   if (mov.estado === 'pagado' && !mov.cuentaId && !mov.yaEnSaldo && state.data.cuentasDinero.length && !esMedioSinCuenta(mov.medio)) mov.cuentaId = cuentaSugerida('gasto', mov.concepto) || undefined;
   marcarGmf(mov);
+  if (efectoMov(mov)) mov.reg = Date.now(); // desempata en el extracto lo anotado en el mismo minuto
   if (efectoMov(mov) && mov.fecha > todayISO()) mov.movidoEl = todayISO(); // pagado por adelantado: la plata salió hoy
   state.data.movimientos.push(mov);
   moverSaldo(efectoMov(mov), +1);
@@ -725,6 +726,7 @@ export function updateMov(id, patch) {
     moverSaldo(antes, -1); // se deshace lo anterior…
     moverSaldo(efectoMov(m), +1); // …y se aplica lo nuevo
     // Día en que salió la plata de un pago hecho por adelantado (para ubicarlo bien en el extracto).
+    if (efectoMov(m) && !antes) m.reg = Date.now();
     if (!efectoMov(m)) delete m.movidoEl;
     else if (!antes && m.fecha > todayISO()) m.movidoEl = todayISO();
   }
@@ -761,7 +763,7 @@ export function delMov(id) {
   save();
 }
 export function addIngreso(i) {
-  const ing = { id: uid(), nota: '', ...i };
+  const ing = { id: uid(), nota: '', reg: Date.now(), ...i };
   if (ing.hora == null) ing.hora = ing.fecha === todayISO() ? nowHHMM() : '';
   state.data.ingresos.push(ing);
   moverSaldo(efectoIngreso(ing), +1);
@@ -1134,12 +1136,34 @@ function anotarAjuste(cuentaId, delta) {
   if (ultimo && ultimo.fecha === hoy && minutos(hora) - minutos(ultimo.hora) <= 10) {
     ultimo.delta = redondear(ultimo.delta + delta);
     ultimo.hora = hora;
+    ultimo.reg = Date.now();
     if (!ultimo.delta) state.data.ajustesSaldo = lista.filter((a) => a !== ultimo);
-  } else lista.push({ id: uid(), cuentaId, fecha: hoy, hora, delta });
+  } else lista.push({ id: uid(), cuentaId, fecha: hoy, hora, delta, reg: Date.now() });
 }
 export function delCuentaDinero(id) {
   state.data.cuentasDinero = state.data.cuentasDinero.filter((c) => c.id !== id);
   state.data.ajustesSaldo = (state.data.ajustesSaldo || []).filter((a) => a.cuentaId !== id);
+  save();
+}
+// ---------- Pasar plata de una cuenta tuya a otra ----------
+// No es ingreso ni gasto: solo cambia de lugar. Si el banco cobra el 4x1000 (`gmf`), sale además de la cuenta de origen.
+function aplicarTraspaso(t, signo) {
+  moverSaldo({ id: t.de, d: -((Number(t.monto) || 0) + gmfDe(t)) }, signo);
+  moverSaldo({ id: t.a, d: Number(t.monto) || 0 }, signo);
+}
+export function saveTraspaso(t) {
+  const lista = (state.data.traspasos ||= []);
+  const i = lista.findIndex((x) => x.id === t.id);
+  const nuevo = { nota: '', ...t, id: t.id || uid(), reg: t.reg || Date.now() };
+  if (i >= 0) { aplicarTraspaso(lista[i], -1); lista[i] = nuevo; } else lista.push(nuevo);
+  aplicarTraspaso(nuevo, +1);
+  save();
+  return nuevo;
+}
+export function delTraspaso(id) {
+  const t = (state.data.traspasos || []).find((x) => x.id === id);
+  if (t) aplicarTraspaso(t, -1);
+  state.data.traspasos = (state.data.traspasos || []).filter((x) => x.id !== id);
   save();
 }
 export function setPlanConfig(patch) {

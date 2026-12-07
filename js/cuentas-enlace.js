@@ -1,10 +1,10 @@
 // Conexión entre los ingresos, los gastos y las cuentas del Plan del mes ("Tengo hoy").
 // Un ingreso con cuenta SUMA a esa cuenta; un pago con cuenta RESTA. Se deshace solo al editar, borrar o volver a pendiente.
-import { h, money, dayShort, todayISO } from './util.js';
+import { h, money, dayShort, todayISO, nowHHMM } from './util.js';
 import {
-  state, hooks, marcarPagado, cuentaSugerida, recordarCuenta, cuentaDinero, esMedioSinCuenta, sum, gmfDe, conPago, pagarConTarjeta, tarjetaById, tarjetaDelPago,
+  state, hooks, marcarPagado, cuentaSugerida, recordarCuenta, cuentaDinero, esMedioSinCuenta, sum, gmfDe, conPago, pagarConTarjeta, tarjetaById, tarjetaDelPago, saveTraspaso, delTraspaso, GMF,
 } from './store.js';
-import { modal, select, field, toast } from './ui.js';
+import { modal, select, field, moneyInput, toast } from './ui.js';
 import { modalPagoAlternativo } from './pago-alternativo.js';
 
 export { esMedioSinCuenta };
@@ -25,7 +25,7 @@ export function avisoCuenta(tipo, monto, cuentaId, mov) {
   if (!c) return null;
   const gmf = tipo === 'gasto' ? gmfDe(mov) : 0;
   return tipo === 'ingreso'
-    ? `Se sumaron ${money(monto)} a ${c.nombre} · ahora tiene ${money(c.saldo)}`
+    ? `Se sumaron ${money(monto)} a ${c.nombre} · tenía ${money(c.saldo - monto)} y ahora tiene ${money(c.saldo)}`
     : `Se descontaron ${money(monto)}${gmf ? ` + ${money(gmf)} de 4x1000` : ''} de ${c.nombre} · ahora tiene ${money(c.saldo)}`;
 }
 
@@ -81,8 +81,11 @@ export function desmarcarPago(m, alTerminar) {
 export function movimientoHoy(cuentaId) {
   const hoy = todayISO();
   const sale = sum(state.data.movimientos.filter((m) => m.estado === 'pagado' && m.fecha === hoy && m.cuentaId === cuentaId), (m) => m.monto + gmfDe(m));
-  const entra = sum(state.data.ingresos.filter((i) => i.fecha === hoy && i.cuentaId === cuentaId));
-  return [entra > 0 ? `+ ${money(entra)} hoy` : null, sale > 0 ? `− ${money(sale)} hoy` : null].filter(Boolean).join(' · ');
+  const pasos = (state.data.traspasos || []).filter((t) => t.fecha === hoy);
+  const saleOtra = sum(pasos.filter((t) => t.de === cuentaId), (t) => t.monto + gmfDe(t));
+  const entraOtra = sum(pasos.filter((t) => t.a === cuentaId));
+  const entra = sum(state.data.ingresos.filter((i) => i.fecha === hoy && i.cuentaId === cuentaId)) + entraOtra;
+  return [entra > 0 ? `+ ${money(entra)} hoy` : null, sale + saleOtra > 0 ? `− ${money(sale + saleOtra)} hoy` : null].filter(Boolean).join(' · ');
 }
 
 // Cuánta plata hay en cada cuenta, con lo que ya salió hoy. Si se pasa `alElegir`, cada cuenta sirve de filtro.
@@ -98,4 +101,70 @@ export function barraCuentas({ activa = '', alElegir } = {}) {
   return h('div', { class: 'cuentas-bar', role: 'group', 'aria-label': 'Saldo de cada cuenta' },
     tile('total', 'Tengo hoy', sum(cuentas, (c) => c.saldo), `${cuentas.length} cuenta${cuentas.length === 1 ? '' : 's'}`, ' total'),
     ...cuentas.map((c) => tile(c.id, c.nombre, c.saldo, movimientoHoy(c.id) || 'Saldo al ' + dayShort(c.fecha))));
+}
+
+// Pasar plata de una cuenta tuya a otra (o corregir un paso ya anotado). Muestra cómo queda cada una antes de guardar.
+export function modalTraspaso(t, alTerminar) {
+  const terminar = alTerminar || (() => hooks.rerender());
+  const cuentas = state.data.cuentasDinero;
+  if (cuentas.length < 2) { toast('Necesitas al menos dos cuentas'); return; }
+  const base = t || { fecha: todayISO(), de: cuentas[0].id, a: cuentas[1].id, monto: 0, gmf: !!cuentas[0].gmf, nota: '' };
+  const opciones = cuentas.map((c) => ({ value: c.id, label: `${c.nombre} · hoy ${money(c.saldo)}` }));
+  const fDe = select(opciones, base.de);
+  const fA = select(opciones, base.a);
+  const fMonto = moneyInput(base.monto);
+  const fFecha = h('input', { type: 'date', value: base.fecha, max: todayISO() });
+  const fGmf = h('input', { type: 'checkbox', checked: !!base.gmf });
+  const txtGmf = h('span', {});
+  const fNota = h('input', { type: 'text', value: base.nota || '', placeholder: 'Opcional' });
+  const info = h('div', { class: 'callout full' });
+  let gmfTocado = !!t;
+  // Lo que tiene cada cuenta sin contar este paso (al corregir uno ya anotado, primero se "devuelve").
+  const sin = (c) => (Number(c.saldo) || 0)
+    + (t && t.de === c.id ? t.monto + gmfDe(t) : 0)
+    - (t && t.a === c.id ? t.monto : 0);
+  const pintar = () => {
+    const monto = fMonto.getValue();
+    const gmf = fGmf.checked ? Math.round(monto * GMF) : 0;
+    txtGmf.textContent = `El banco cobró 4x1000${monto ? ` (${money(gmf || Math.round(monto * GMF))})` : ''} a la cuenta de donde salió`;
+    const de = cuentaDinero(fDe.value);
+    const a = cuentaDinero(fA.value);
+    if (de.id === a.id) { info.replaceChildren('Elige dos cuentas distintas.'); return; }
+    const linea = (c, queda) => h('div', {}, t
+      ? `${c.nombre}: sin este paso tendría ${money(sin(c))}; con él queda en ${money(queda)}`
+      : `${c.nombre}: tiene ${money(sin(c))} y queda con ${money(queda)}`);
+    info.replaceChildren(linea(de, sin(de) - monto - gmf), linea(a, sin(a) + monto));
+  };
+  fDe.addEventListener('change', () => {
+    if (fA.value === fDe.value) fA.value = cuentas.find((c) => c.id !== fDe.value).id;
+    if (!gmfTocado) fGmf.checked = !!cuentaDinero(fDe.value).gmf;
+    pintar();
+  });
+  fA.addEventListener('change', pintar);
+  fMonto.addEventListener('input', pintar);
+  fGmf.addEventListener('change', () => { gmfTocado = true; pintar(); });
+  pintar();
+  modal(t ? 'Corregir plata pasada entre cuentas' : 'Pasar plata entre cuentas', [
+    h('div', { class: 'card-sub full' }, 'No es un ingreso ni un gasto: la plata solo cambia de cuenta.'),
+    field('Sale de', fDe), field('Llega a', fA),
+    field('Cuánto', fMonto), field('Fecha', fFecha),
+    h('label', { class: 'switch full' }, fGmf, txtGmf),
+    field('Nota', fNota, 'full'),
+    info,
+  ], {
+    guardar: t ? 'Guardar' : 'Pasar plata',
+    onSave: () => {
+      const monto = fMonto.getValue();
+      if (fDe.value === fA.value) return 'Elige dos cuentas distintas.';
+      if (!monto) return 'Escribe cuánto.';
+      if (!fFecha.value || fFecha.value > todayISO()) return 'Elige una fecha de hoy o anterior.';
+      const hora = t && t.fecha === fFecha.value ? t.hora || '' : fFecha.value === todayISO() ? nowHHMM() : '';
+      saveTraspaso({ ...base, fecha: fFecha.value, hora, de: fDe.value, a: fA.value, monto, gmf: fGmf.checked || undefined, nota: fNota.value.trim() });
+      const de = cuentaDinero(fDe.value);
+      const a = cuentaDinero(fA.value);
+      toast(`Pasaste ${money(monto)} · ${de.nombre} queda con ${money(de.saldo)} y ${a.nombre} con ${money(a.saldo)}`);
+      terminar();
+    },
+    peligro: t ? { label: 'Eliminar', fn: () => { delTraspaso(t.id); terminar(); } } : null,
+  });
 }

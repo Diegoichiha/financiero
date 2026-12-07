@@ -1,5 +1,6 @@
 // Extracto de las cuentas: qué entró y qué salió de cada una en un periodo y con cuánto quedó después de cada movimiento.
 // Entra = ingresos con cuenta. Sale = pagos hechos desde una cuenta (con su 4x1000). Ajuste = cuando cambias un saldo a mano.
+// Traspaso = plata que pasa de una cuenta tuya a otra: no es ingreso ni gasto (solo su 4x1000 cuenta como salida).
 // El saldo de cada renglón se calcula hacia atrás desde el saldo de hoy.
 import { state, sum, gmfDe } from './store.js';
 import { todayISO } from './util.js';
@@ -16,24 +17,36 @@ function movimientosDeCuentas(ids) {
   const hoy = todayISO();
   const filas = [];
   const agregar = (clase, ref, delta, concepto, orden, extra) => filas.push({
-    clase, ref, cuentaId: ref.cuentaId, fecha: fechaMovida(ref, hoy), hora: ref.hora || '', delta, concepto, orden, ...extra,
+    clase, ref, cuentaId: ref.cuentaId, fecha: fechaMovida(ref, hoy), hora: ref.hora || '', delta, concepto, orden, reg: ref.hora ? ref.reg || 0 : 0, ...extra,
   });
   D.ingresos.forEach((i, n) => { if (ids.has(i.cuentaId)) agregar('ingreso', i, Number(i.monto) || 0, i.fuente, n); });
   D.movimientos.forEach((m, n) => {
     if (m.estado === 'pagado' && ids.has(m.cuentaId)) agregar('gasto', m, -((Number(m.monto) || 0) + gmfDe(m)), m.concepto, n, { gmf: gmfDe(m) });
   });
   (D.ajustesSaldo || []).forEach((a, n) => { if (ids.has(a.cuentaId)) agregar('ajuste', a, Number(a.delta) || 0, 'Cambiaste el saldo a mano', n); });
-  const peso = { ingreso: 0, gasto: 1, ajuste: 2 };
+  const nombre = (id) => D.cuentasDinero.find((c) => c.id === id)?.nombre || 'otra cuenta';
+  (D.traspasos || []).forEach((t, n) => {
+    const monto = Number(t.monto) || 0;
+    // Dos renglones: sale de una cuenta (lado 0) y llega a la otra (lado 1).
+    if (ids.has(t.de)) agregar('traspaso', t, -(monto + gmfDe(t)), `Pasaste a ${nombre(t.a)}`, n, { cuentaId: t.de, gmf: gmfDe(t), lado: 0 });
+    if (ids.has(t.a)) agregar('traspaso', t, monto, `Llegó de ${nombre(t.de)}`, n, { cuentaId: t.a, lado: 1 });
+  });
+  const peso = { ingreso: 0, traspaso: 1, gasto: 2, ajuste: 3 };
   const marca = (f) => `${f.fecha} ${f.hora || '00:00'}`;
-  return filas.sort((a, b) => marca(b).localeCompare(marca(a)) || peso[b.clase] - peso[a.clase] || b.orden - a.orden);
+  return filas.sort((a, b) => marca(b).localeCompare(marca(a)) || b.reg - a.reg || peso[b.clase] - peso[a.clase] || b.orden - a.orden || (b.lado || 0) - (a.lado || 0));
 }
 
-// Extracto de una o varias cuentas entre dos fechas: saldo al empezar + entra − sale ± ajustes = saldo al terminar.
+// Extracto de una o varias cuentas entre dos fechas: saldo al empezar + entra − sale ± entre cuentas ± ajustes = saldo al terminar.
+// Cada renglón trae además cuánto tenía SU cuenta antes (`tenia`) y con cuánto quedó (`saldoCuenta`).
 export function extracto(cuentas, desde, hasta) {
   let saldo = sum(cuentas, (c) => Number(c.saldo) || 0);
   let saldoFinal = saldo;
   const filas = [];
+  const deCadaUna = new Map(cuentas.map((c) => [c.id, Number(c.saldo) || 0]));
   for (const f of movimientosDeCuentas(new Set(cuentas.map((c) => c.id)))) {
+    f.saldoCuenta = deCadaUna.get(f.cuentaId);
+    f.tenia = f.saldoCuenta - f.delta;
+    deCadaUna.set(f.cuentaId, f.tenia);
     if (f.fecha > hasta) { saldo -= f.delta; saldoFinal = saldo; continue; }
     if (f.fecha < desde) break;
     f.saldo = saldo;
@@ -41,17 +54,29 @@ export function extracto(cuentas, desde, hasta) {
     filas.push(f);
   }
   const de = (clase) => filas.filter((f) => f.clase === clase);
+  const gmfPasos = sum(de('traspaso'), (f) => f.gmf);
   return {
     filas,
     saldoInicial: saldo,
     saldoFinal,
     entra: sum(de('ingreso'), (f) => f.delta),
-    sale: -sum(de('gasto'), (f) => f.delta),
+    sale: -sum(de('gasto'), (f) => f.delta) + gmfPasos,
+    entreCuentas: sum(de('traspaso'), (f) => f.delta + (f.gmf || 0)),
     ajustes: sum(de('ajuste'), (f) => f.delta),
     nEntra: de('ingreso').length,
     nSale: de('gasto').length,
     nAjustes: de('ajuste').length,
+    nTraspasos: de('traspaso').length,
   };
+}
+
+// Cuánto tenía la cuenta y con cuánto quedó con cada ingreso (según lo registrado). La llave es el propio ingreso.
+export function saldosPorIngreso() {
+  const mapa = new Map();
+  for (const f of extracto(state.data.cuentasDinero, '0000-01-01', '9999-12-31').filas) {
+    if (f.clase === 'ingreso') mapa.set(f.ref, { tenia: f.tenia, quedo: f.saldoCuenta });
+  }
+  return mapa;
 }
 
 // ---------- En qué se fue y de dónde entró (cada reparto suma exactamente lo que salió o lo que entró) ----------
@@ -79,6 +104,7 @@ export const nombreGrupo = (id) => GRUPOS.find((g) => g.id === id)?.nombre || id
 export function enQueSeFue(filas) {
   const por = {};
   for (const f of filas) {
+    if (f.clase === 'traspaso' && f.gmf) por.banco = (por.banco || 0) + f.gmf;
     if (f.clase !== 'gasto') continue;
     const g = grupoDe(f.ref);
     por[g] = (por[g] || 0) + (Number(f.ref.monto) || 0);

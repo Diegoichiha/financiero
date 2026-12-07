@@ -14,6 +14,7 @@ import { medidor } from './charts.js';
 import { extractoPagadoEn, corteDeFecha, pagoDeCorte, cuotaPmt } from './creditos.js';
 import { selectorCuenta, esMedioSinCuenta, pagarMov, desmarcarPago, nombreCuenta, avisoCuenta, barraCuentas } from './cuentas-enlace.js';
 import { modalPagoAlternativo } from './pago-alternativo.js';
+import { saldosPorIngreso } from './extracto.js';
 
 const centroOpts = () => state.data.centros.map((c) => ({ value: c.id, label: c.nombre }));
 const catOpts = (tipo) => state.data.categorias.filter((c) => !tipo || c.tipo === tipo).map((c) => ({ value: c.id, label: c.nombre }));
@@ -800,13 +801,15 @@ export function renderIngresos(root) {
     tabla(variables, 'No hay ingresos variables este mes. Agrega los trabajos que esperas cobrar.'));
 
   // ---- Pagos recibidos ----
+  const saldos = saldosPorIngreso();
+  const antesDespues = (i) => { const s = saldos.get(i); return s ? h('div', { class: 'card-sub num' }, `tenía ${money(s.tenia)} → quedó con ${money(s.quedo)}`) : null; };
   const cPagos = h('section', { class: 'card' },
     h('div', { class: 'card-title' }, 'Pagos recibidos del mes'),
     pagos.length
       ? h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl' },
         h('thead', {}, h('tr', {}, ['Fecha', 'Fuente', 'Centro', 'Nota'].map((t) => h('th', {}, t)), h('th', { class: 'r' }, 'Monto'), h('th'))),
         h('tbody', {}, pagos.map((i) => h('tr', {},
-          h('td', { class: 'num' }, dayShort(i.fecha), i.hora ? h('div', { class: 'card-sub num' }, i.hora) : null), h('td', {}, i.fuente, i.cuentaId && nombreCuenta(i.cuentaId) ? h('div', { class: 'card-sub' }, '↳ entró a ' + nombreCuenta(i.cuentaId)) : null), h('td', {}, centroNombre(i.centro)), h('td', { class: 'muted' }, i.nota),
+          h('td', { class: 'num' }, dayShort(i.fecha), i.hora ? h('div', { class: 'card-sub num' }, i.hora) : null), h('td', {}, i.fuente, i.cuentaId && nombreCuenta(i.cuentaId) ? h('div', { class: 'card-sub' }, '↳ entró a ' + nombreCuenta(i.cuentaId)) : null, antesDespues(i)), h('td', {}, centroNombre(i.centro)), h('td', { class: 'muted' }, i.nota),
           h('td', { class: 'r' }, money(i.monto)),
           h('td', {}, h('button', { class: 'btn ghost icon', 'aria-label': 'Editar ' + i.fuente, onclick: () => editarIngreso(i) }, '✎'))))),
         h('tfoot', {}, h('tr', {}, h('td', { colspan: 4 }, 'Total recibido'), h('td', { class: 'r' }, money(sum(pagos))), h('td')))))

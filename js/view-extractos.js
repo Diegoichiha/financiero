@@ -6,6 +6,7 @@ import { state, hooks, curPeriod, rangeOf, shiftOf, sum } from './store.js';
 import { extracto, enQueSeFue, deDondeEntro, fueraDeCuentas, grupoDe, nombreGrupo } from './extracto.js';
 import { medidor } from './charts.js';
 import { editarMov, editarIngreso } from './view-lists.js';
+import { modalTraspaso } from './cuentas-enlace.js';
 
 let cuentaSel = ''; // '' = todas las cuentas
 
@@ -46,9 +47,12 @@ export function renderExtractos(root) {
   }, h('span', { class: 'nm' }, nombre), h('span', { class: 'sd num' + (saldo < 0 ? ' neg' : '') }, money(saldo)), h('span', { class: 'sb' }, 'saldo de hoy'));
   const selector = h('div', { class: 'cuentas-bar ext-cuentas', role: 'group', 'aria-label': 'Qué cuenta ver' },
     opcion('', 'Todas las cuentas', sum(cuentas, (c) => c.saldo)), ...cuentas.map((c) => opcion(c.id, c.nombre, c.saldo)));
+  const pasar = cuentas.length > 1
+    ? h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn sm', onclick: () => modalTraspaso() }, '⇄ Pasar plata entre cuentas'))
+    : null;
 
   if (r.from > hoy) {
-    root.replaceChildren(h('div', { class: 'stack' }, selector,
+    root.replaceChildren(h('div', { class: 'stack' }, selector, pasar,
       h('section', { class: 'card' }, h('div', { class: 'muted' }, `${periodo} todavía no empieza: aún no hay movimientos.`))));
     return;
   }
@@ -75,26 +79,29 @@ export function renderExtractos(root) {
       x.entra > 0 ? `De cada $100 que entraron salieron $${Math.round((x.sale / x.entra) * 100)}` : null),
     kpi('saldo', enCurso ? 'Tengo hoy' : `Saldo al ${dayShort(r.to)}`, money(x.saldoFinal),
       `El ${dayShort(r.from)} empezaste con ${money(x.saldoInicial)}`,
+      Math.round(x.entreCuentas) ? `Entre cuentas: ${conSigno(x.entreCuentas)}` : null,
       x.nAjustes ? `Cambios a mano: ${conSigno(x.ajustes)}` : null));
 
   // ---- Resumen por cuenta ----
   const porCuenta = cuentas.map((c) => ({ c, e: extracto([c], r.from, r.to) }));
   const hayAjustes = porCuenta.some(({ e }) => e.nAjustes);
+  const hayPasos = porCuenta.some(({ e }) => e.nTraspasos);
   const colFinal = enCurso ? 'Tengo hoy' : 'Terminó con';
   const celdas = (e) => [
     h('td', { class: 'r', 'data-label': 'Empezó con' }, money(e.saldoInicial)),
     h('td', { class: 'r entra', 'data-label': 'Entró' }, e.entra ? '+ ' + money(e.entra) : money(0)),
     h('td', { class: 'r sale', 'data-label': 'Salió' }, e.sale ? '− ' + money(e.sale) : money(0)),
+    hayPasos ? h('td', { class: 'r', 'data-label': 'Entre cuentas' }, conSigno(e.entreCuentas)) : null,
     hayAjustes ? h('td', { class: 'r', 'data-label': 'Ajustes' }, conSigno(e.ajustes)) : null,
     h('td', { class: 'r', 'data-label': colFinal }, h('b', {}, money(e.saldoFinal))),
   ];
   const total = extracto(cuentas, r.from, r.to);
   const tCuentas = h('section', { class: 'card' },
     h('div', { class: 'card-head' }, h('div', {}, h('div', { class: 'card-title' }, 'Resumen por cuenta'),
-      h('div', { class: 'card-sub' }, `${periodo} · empezó con + entró − salió${hayAjustes ? ' ± ajustes' : ''} = ${colFinal.toLowerCase()}`))),
+      h('div', { class: 'card-sub' }, `${periodo} · empezó con + entró − salió${hayPasos ? ' ± entre cuentas' : ''}${hayAjustes ? ' ± ajustes' : ''} = ${colFinal.toLowerCase()}`))),
     h('div', { class: 'tbl-wrap' }, h('table', { class: 'tbl res' },
       h('thead', {}, h('tr', {}, h('th', {}, 'Cuenta'),
-        ['Empezó con', 'Entró', 'Salió', hayAjustes ? 'Ajustes' : null, colFinal].filter(Boolean).map((t) => h('th', { class: 'r' }, t)))),
+        ['Empezó con', 'Entró', 'Salió', hayPasos ? 'Entre cuentas' : null, hayAjustes ? 'Ajustes' : null, colFinal].filter(Boolean).map((t) => h('th', { class: 'r' }, t)))),
       h('tbody', {}, porCuenta.map(({ c, e }) => h('tr', { class: cuentaSel === c.id ? 'elegida' : '' },
         h('td', {}, h('button', { type: 'button', class: 'linkish', title: 'Ver solo esta cuenta', onclick: () => { cuentaSel = c.id; hooks.rerender(); } }, c.nombre)),
         ...celdas(e)))),
@@ -114,7 +121,7 @@ export function renderExtractos(root) {
   const mayor = gastos.reduce((a, f) => (!a || f.delta < a.delta ? f : a), null);
   const diasVividos = daysBetween(r.from, hoy < r.to ? hoy : r.to) + 1;
   const diarios = sum(gastos.filter((f) => ['dia', 'hormiga'].includes(grupoDe(f.ref))), (f) => f.ref.monto);
-  const gmfTotal = sum(gastos, (f) => f.gmf);
+  const gmfTotal = sum(x.filas, (f) => f.gmf);
   const dato = (nombre, meta, valor) => h('div', { class: 'list-item' },
     h('div', {}, h('div', { class: 'name' }, nombre), meta ? h('div', { class: 'meta' }, meta) : null),
     h('span', { class: 'amt num' }, valor));
@@ -124,7 +131,7 @@ export function renderExtractos(root) {
       dato('Pago más grande', mayor ? `${mayor.concepto} · ${dayShort(mayor.fecha)}` : 'Sin pagos', mayor ? money(-mayor.delta) : '—'),
       dato('Día a día y hormiga, por día', `${money(diarios)} en ${plural(diasVividos, 'día', 'días')}`, money(diarios / diasVividos)),
       dato('4x1000 que te cobraron', 'Ya está dentro de lo que salió', money(gmfTotal)),
-      dato('Movimientos', 'Entradas, salidas y cambios a mano', String(x.filas.length))));
+      dato('Movimientos', 'Renglones del extracto', String(x.filas.length))));
 
   const repartos = h('div', { class: 'grid' },
     reparto('En qué se fue', `Reparte los ${money(x.sale)} que salieron`, grupos, x.sale, 'No ha salido plata en este periodo.'),
@@ -133,26 +140,32 @@ export function renderExtractos(root) {
 
   // ---- Extracto (como el del banco): lo más reciente arriba ----
   const filaExtracto = (f) => {
-    const abrir = f.clase === 'gasto' ? () => editarMov(f.ref) : f.clase === 'ingreso' ? () => editarIngreso(f.ref) : null;
+    const abrir = { gasto: () => editarMov(f.ref), ingreso: () => editarIngreso(f.ref), traspaso: () => modalTraspaso(f.ref) }[f.clase] || null;
+    const paso = f.clase === 'traspaso';
     const detalle = [
       cuentaSel ? null : nombreDe(f.cuentaId),
-      f.clase === 'gasto' ? nombreGrupo(grupoDe(f.ref)) : f.clase === 'ingreso' ? 'Ingreso' : 'Ajuste',
+      f.clase === 'gasto' ? nombreGrupo(grupoDe(f.ref)) : f.clase === 'ingreso' ? 'Ingreso' : paso ? 'Entre tus cuentas' : 'Ajuste',
       f.gmf ? `incluye ${money(f.gmf)} de 4x1000` : null,
     ].filter(Boolean).join(' · ');
+    // En ingresos y pasos entre cuentas: cuánto tenía esa cuenta y con cuánto quedó.
+    const antesDespues = f.clase === 'ingreso' || paso
+      ? h('div', { class: 'card-sub num tenia' }, `${nombreDe(f.cuentaId)} tenía ${money(f.tenia)} → quedó con ${money(f.saldoCuenta)}`)
+      : null;
     const entra = f.delta > 0;
     return h('tr', {},
       h('td', { class: 'fecha num' }, dayShort(f.fecha), f.hora ? h('div', { class: 'card-sub num' }, f.hora) : null),
       h('td', { class: 'mov' },
         abrir ? h('button', { type: 'button', class: 'linkish', title: 'Abrir para corregirlo', onclick: abrir }, f.concepto) : h('span', {}, f.concepto),
-        h('div', { class: 'card-sub' }, h('span', { class: 'solo-movil num' }, `${dayShort(f.fecha)}${f.hora ? ' ' + f.hora : ''} · `), detalle)),
-      h('td', { class: 'r entra' + (entra ? '' : ' vacia') }, entra ? '+ ' + money(f.delta) : ''),
+        h('div', { class: 'card-sub' }, h('span', { class: 'solo-movil num' }, `${dayShort(f.fecha)}${f.hora ? ' ' + f.hora : ''} · `), detalle),
+        antesDespues),
+      h('td', { class: 'r entra' + (entra ? '' : ' vacia') + (paso ? ' neutra' : '') }, entra ? '+ ' + money(f.delta) : ''),
       h('td', { class: 'r sale' + (entra ? ' vacia' : '') }, entra ? '' : '− ' + money(-f.delta)),
       h('td', { class: 'r saldo' + (f.saldo < 0 ? ' neg' : '') }, money(f.saldo)));
   };
   const csv = () => {
     const esc = (v) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
-    const filas = [['fecha', 'hora', 'cuenta', 'movimiento', 'entra', 'sale', 'saldo']];
-    for (const f of x.filas) filas.push([f.fecha, f.hora, nombreDe(f.cuentaId), f.concepto, f.delta > 0 ? Math.round(f.delta) : '', f.delta < 0 ? Math.round(-f.delta) : '', Math.round(f.saldo)]);
+    const filas = [['fecha', 'hora', 'cuenta', 'movimiento', 'entra', 'sale', 'saldo', 'la cuenta tenia', 'la cuenta quedo con']];
+    for (const f of x.filas) filas.push([f.fecha, f.hora, nombreDe(f.cuentaId), f.concepto, f.delta > 0 ? Math.round(f.delta) : '', f.delta < 0 ? Math.round(-f.delta) : '', Math.round(f.saldo), Math.round(f.tenia), Math.round(f.saldoCuenta)]);
     download(`extracto-${cuentaSel || 'cuentas'}-${r.from}.csv`, '﻿' + filas.map((f) => f.map(esc).join(',')).join('\n'), 'text/csv');
   };
   const sinAnotar = state.data.config.ajustesDesde && r.from < state.data.config.ajustesDesde;
@@ -195,5 +208,5 @@ export function renderExtractos(root) {
     }
   }
 
-  root.replaceChildren(h('div', { class: 'stack' }, selector, kpis, tCuentas, repartos, cExtracto, cFuera));
+  root.replaceChildren(h('div', { class: 'stack' }, selector, pasar, kpis, tCuentas, repartos, cExtracto, cFuera));
 }

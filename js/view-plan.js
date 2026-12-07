@@ -9,7 +9,7 @@ import {
 import { modal, field, moneyInput, select, toast } from './ui.js';
 import { card, lineaSaldo } from './charts.js';
 import { movForm, ingresoForm, editarMov } from './view-lists.js';
-import { pagarMov, avisoCuenta, movimientoHoy } from './cuentas-enlace.js';
+import { pagarMov, avisoCuenta, movimientoHoy, modalTraspaso, nombreCuenta } from './cuentas-enlace.js';
 import { addIngreso, addMov, recordarCuenta } from './store.js';
 import { TIPOS_COMPROMISO, abrirGastoReal } from './view-compromisos.js';
 import { verExtracto } from './view-extractos.js';
@@ -143,12 +143,14 @@ export function renderPlan(root) {
     const movs = [
       ...state.data.movimientos.filter((m) => m.estado === 'pagado' && m.cuentaId === c.id && m.fecha >= desde).map((m) => ({ m, signo: -1, texto: m.concepto })),
       ...state.data.ingresos.filter((i) => i.cuentaId === c.id && i.fecha >= desde).map((i) => ({ m: i, signo: 1, texto: i.fuente })),
+      ...(state.data.traspasos || []).filter((t) => (t.de === c.id || t.a === c.id) && t.fecha >= desde)
+        .map((t) => ({ m: t, signo: t.a === c.id ? 1 : -1, paso: true, texto: t.a === c.id ? `Llegó de ${nombreCuenta(t.de)}` : `Pasaste a ${nombreCuenta(t.a)}` })),
     ].sort((a, b) => marcaPago(b.m).localeCompare(marcaPago(a.m))).slice(0, 15);
     const detalle = movs.length ? h('details', { class: 'full' }, h('summary', {}, '¿Qué movió este saldo?'),
-      movs.map(({ m, signo, texto }) => h('div', { class: 'list-item' },
-        h('div', {}, h('div', { class: 'name' }, texto), h('div', { class: 'meta' }, dayShort(m.fecha) + (m.hora ? ' ' + m.hora : '') + (signo < 0 ? (m.gmf ? ` · incluye ${money(gmfDe(m))} de 4x1000` : '') : ' · ingreso'))),
-        signo < 0
-          ? h('button', { class: 'btn ghost sm num', title: 'Abrir para corregirlo', onclick: () => editarMov(m) }, '− ' + money(m.monto + gmfDe(m)))
+      movs.map(({ m, signo, texto, paso }) => h('div', { class: 'list-item' },
+        h('div', {}, h('div', { class: 'name' }, texto), h('div', { class: 'meta' }, dayShort(m.fecha) + (m.hora ? ' ' + m.hora : '') + (paso ? ' · entre tus cuentas' : '') + (signo < 0 ? (m.gmf ? ` · incluye ${money(gmfDe(m))} de 4x1000` : '') : paso ? '' : ' · ingreso'))),
+        signo < 0 || paso
+          ? h('button', { class: 'btn ghost sm num', title: 'Abrir para corregirlo', onclick: () => (paso ? modalTraspaso(m) : editarMov(m)) }, signo < 0 ? '− ' + money(m.monto + gmfDe(m)) : '+ ' + money(m.monto))
           : h('span', { class: 'amt num' }, '+ ' + money(m.monto)))),
       h('button', { class: 'btn ghost sm', onclick: () => verExtracto(c.id) }, 'Ver el extracto completo')) : null;
     return h('div', {},
@@ -166,7 +168,8 @@ export function renderPlan(root) {
     h('div', { class: 'card-sub' }, 'Este saldo se mueve solo: sube con lo que recibes y baja con lo que pagas, según la cuenta que elijas al registrarlo.'),
     h('div', { class: 'row' },
       h('button', { class: 'btn sm primary', onclick: () => modalIngresoRapido() }, '+ Recibí plata'),
-      h('button', { class: 'btn sm', onclick: () => modalGastoRapido() }, '+ Registré un gasto')));
+      h('button', { class: 'btn sm', onclick: () => modalGastoRapido() }, '+ Registré un gasto'),
+      p.cuentas.length > 1 ? h('button', { class: 'btn sm', onclick: () => modalTraspaso() }, '⇄ Pasar entre cuentas') : null));
 
   const ingresosLista = p.eventos.filter((e) => e.clase === 'ingreso');
   const cRecibir = h('section', { class: 'card w2 det', style: '--c: var(--s3)' },
