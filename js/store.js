@@ -123,7 +123,9 @@ function migrate(d) {
   d.config.autoExcluidos ||= [];
   d.config.colchonPct ??= 10;
   d.medios ||= ['Efectivo', 'Débito', 'Transferencia', 'Otro'];
-  for (const k of ['centros', 'categorias', 'cuentas', 'plantillas', 'fuentesIngreso', 'movimientos', 'ingresos', 'mercadoHistorial', 'tarjetas', 'creditos', 'planIngresos', 'compromisos', 'cuentasDinero', 'rutinas', 'addi']) d[k] ||= [];
+  for (const k of ['centros', 'categorias', 'cuentas', 'plantillas', 'fuentesIngreso', 'movimientos', 'ingresos', 'mercadoHistorial', 'tarjetas', 'creditos', 'planIngresos', 'compromisos', 'cuentasDinero', 'rutinas', 'addi', 'ajustesSaldo']) d[k] ||= [];
+  // Desde esta fecha los cambios de saldo hechos a mano quedan anotados (salen en el extracto de la cuenta).
+  if (!d.config.ajustesDesde) { d.config.ajustesDesde = todayISO(); cambio = true; }
   d.config.planMaximo ??= true;
   d.config.diaCorte ??= 30;
   if (!d.config.migraciones.includes('plan-nov-2026')) {
@@ -706,6 +708,7 @@ export function addMov(m) {
   // Un gasto pagado SIEMPRE se descuenta de una cuenta (salvo efectivo o tarjeta de crédito): si no se eligió, la sugerida.
   if (mov.estado === 'pagado' && !mov.cuentaId && !mov.yaEnSaldo && state.data.cuentasDinero.length && !esMedioSinCuenta(mov.medio)) mov.cuentaId = cuentaSugerida('gasto', mov.concepto) || undefined;
   marcarGmf(mov);
+  if (efectoMov(mov) && mov.fecha > todayISO()) mov.movidoEl = todayISO(); // pagado por adelantado: la plata salió hoy
   state.data.movimientos.push(mov);
   moverSaldo(efectoMov(mov), +1);
   save();
@@ -721,6 +724,9 @@ export function updateMov(id, patch) {
     if (m.estado === 'pagado' && m.cuentaId) { if (!antes || m.cuentaId !== cuentaAntes) marcarGmf(m); } else delete m.gmf;
     moverSaldo(antes, -1); // se deshace lo anterior…
     moverSaldo(efectoMov(m), +1); // …y se aplica lo nuevo
+    // Día en que salió la plata de un pago hecho por adelantado (para ubicarlo bien en el extracto).
+    if (!efectoMov(m)) delete m.movidoEl;
+    else if (!antes && m.fecha > todayISO()) m.movidoEl = todayISO();
   }
   save();
 }
@@ -1114,11 +1120,26 @@ export function setPlanMaximo(valor) {
 export function saveCuentaDinero(c) {
   const list = state.data.cuentasDinero;
   const i = list.findIndex((x) => x.id === c.id);
-  if (i >= 0) list[i] = c; else list.push(c);
+  if (i >= 0) { anotarAjuste(c.id, redondear((Number(c.saldo) || 0) - (Number(list[i].saldo) || 0))); list[i] = c; } else list.push(c);
   save();
+}
+// Cambiar un saldo a mano queda anotado para el extracto. Dos cambios seguidos (en 10 minutos) se juntan: sirve al corregir un error de dedo.
+function anotarAjuste(cuentaId, delta) {
+  if (!delta) return;
+  const lista = (state.data.ajustesSaldo ||= []);
+  const hoy = todayISO();
+  const hora = nowHHMM();
+  const minutos = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const ultimo = [...lista].reverse().find((a) => a.cuentaId === cuentaId);
+  if (ultimo && ultimo.fecha === hoy && minutos(hora) - minutos(ultimo.hora) <= 10) {
+    ultimo.delta = redondear(ultimo.delta + delta);
+    ultimo.hora = hora;
+    if (!ultimo.delta) state.data.ajustesSaldo = lista.filter((a) => a !== ultimo);
+  } else lista.push({ id: uid(), cuentaId, fecha: hoy, hora, delta });
 }
 export function delCuentaDinero(id) {
   state.data.cuentasDinero = state.data.cuentasDinero.filter((c) => c.id !== id);
+  state.data.ajustesSaldo = (state.data.ajustesSaldo || []).filter((a) => a.cuentaId !== id);
   save();
 }
 export function setPlanConfig(patch) {

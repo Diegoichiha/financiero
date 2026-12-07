@@ -12,6 +12,7 @@ import { movForm, ingresoForm, editarMov } from './view-lists.js';
 import { pagarMov, avisoCuenta, movimientoHoy } from './cuentas-enlace.js';
 import { addIngreso, addMov, recordarCuenta } from './store.js';
 import { TIPOS_COMPROMISO, abrirGastoReal } from './view-compromisos.js';
+import { verExtracto } from './view-extractos.js';
 
 const CLASES = {
   ingreso: 'Ingreso', fijo: 'Pago recurrente', mercado: 'Mercado', compromiso: 'Compromiso',
@@ -148,7 +149,8 @@ export function renderPlan(root) {
         h('div', {}, h('div', { class: 'name' }, texto), h('div', { class: 'meta' }, dayShort(m.fecha) + (m.hora ? ' ' + m.hora : '') + (signo < 0 ? (m.gmf ? ` · incluye ${money(gmfDe(m))} de 4x1000` : '') : ' · ingreso'))),
         signo < 0
           ? h('button', { class: 'btn ghost sm num', title: 'Abrir para corregirlo', onclick: () => editarMov(m) }, '− ' + money(m.monto + gmfDe(m)))
-          : h('span', { class: 'amt num' }, '+ ' + money(m.monto))))) : null;
+          : h('span', { class: 'amt num' }, '+ ' + money(m.monto)))),
+      h('button', { class: 'btn ghost sm', onclick: () => verExtracto(c.id) }, 'Ver el extracto completo')) : null;
     return h('div', {},
       h('div', { class: 'list-item' },
         h('div', {}, h('div', { class: 'name' }, c.nombre), h('div', { class: 'meta' }, 'Saldo al ' + dayShort(c.fecha) + (movimientoHoy(c.id) ? ' · ' + movimientoHoy(c.id) : '') + (c.gmf ? ' · cobra 4x1000' : ''))),

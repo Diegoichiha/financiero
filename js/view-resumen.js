@@ -10,6 +10,7 @@ import {
 } from './store.js';
 import { card, stackedColumns, donut, hbars, lineaAcumulada, medidor, legend, disposeCharts } from './charts.js';
 import { copiar } from './ui.js';
+import { verExtracto } from './view-extractos.js';
 
 const SERIES = TIPOS.map((t) => ({ id: t.id, label: t.nombre, color: t.cssVar }));
 
@@ -280,7 +281,8 @@ export function renderResumen(root) {
 
   const barra = barraCuentas();
   const cCuentas = barra ? h('section', { class: 'card w6' },
-    h('div', { class: 'card-head' }, h('div', {}, h('div', { class: 'card-title' }, 'Mis cuentas'), h('div', { class: 'card-sub' }, 'Cuánta plata hay en cada una hoy. Se mueve sola con lo que recibes y pagas.'))), barra) : null;
+    h('div', { class: 'card-head' }, h('div', {}, h('div', { class: 'card-title' }, 'Mis cuentas'), h('div', { class: 'card-sub' }, 'Cuánta plata hay en cada una hoy. Se mueve sola con lo que recibes y pagas.')),
+      h('button', { class: 'btn sm', onclick: () => verExtracto() }, 'Ver extractos')), barra) : null;
 
   root.replaceChildren(h('div', { class: 'grid' }, hero, cCuentas, tGasto, tPagar, tProm, tHorm, cMin, cDona, cPagar, cPres, ...cards.filter(Boolean)));
 }

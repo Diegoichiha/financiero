@@ -582,3 +582,50 @@ button.cta[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0
 .pago-tc .amt { font-weight: 700; font-size: 18px; }
 .pago-tc .sub, .pago-tc .acciones { grid-column: 1 / -1; }
 .pago-tc .acciones { gap: 6px; align-items: center; margin-top: 4px; }
+
+/* ---------- Extractos ---------- */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.kpi { gap: 4px; border-top: 4px solid var(--c, var(--grid)); }
+.kpi.entra { --c: var(--good); }
+.kpi.sale { --c: var(--s2); }
+.kpi.bien { --c: var(--good); }
+.kpi.mal { --c: var(--crit); }
+.kpi.mal .tile-value { color: var(--crit-ink); }
+.kpi.saldo { --c: var(--s3); }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .kpis { gap: 8px; }
+  .kpis .kpi { padding: 12px; }
+  .kpis .tile-value { font-size: 19px; }
+  .ext-cuentas { gap: 8px; }
+  .ext-cuentas .cta { flex: 1 1 130px; min-width: 0; padding: 10px 12px; }
+  .ext-cuentas .sd { font-size: 17px; }
+  .tbl.res thead { display: none; }
+  .tbl.res, .tbl.res tbody, .tbl.res tfoot { display: block; }
+  .tbl.res tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  .tbl.res tfoot tr { border-bottom: 0; }
+  .tbl.res td { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border: 0; }
+  .tbl.res td[data-label]::before { content: attr(data-label); color: var(--ink-2); font-weight: 400; }
+  .tbl.res td:first-child { font-weight: 700; }
+}
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.linkish:hover { text-decoration-style: solid; }
+.tbl td.entra { color: var(--good); }
+.tbl td.r { white-space: nowrap; }
+.tbl td.neg { color: var(--crit-ink); }
+.tbl tr.elegida td { background: var(--wash); }
+.tbl tr.inicio td { color: var(--ink-2); font-weight: 650; }
+.tbl.ext td.mov { min-width: 180px; }
+.tbl.ext td.saldo { font-weight: 650; }
+.solo-movil { display: none; }
+@media (max-width: 640px) {
+  .solo-movil { display: inline; }
+  .tbl.ext thead, .tbl.ext td.fecha, .tbl.ext td.vacia { display: none; }
+  .tbl.ext, .tbl.ext tbody { display: block; }
+  .tbl.ext tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-bottom: 1px solid var(--grid); }
+  .tbl.ext tr:last-child { border-bottom: 0; }
+  .tbl.ext td { display: block; padding: 0; border: 0; }
+  .tbl.ext td.mov { grid-column: 1; grid-row: 1 / span 2; min-width: 0; }
+  .tbl.ext td.entra, .tbl.ext td.sale { grid-column: 2; grid-row: 1; }
+  .tbl.ext td.saldo { grid-column: 2; grid-row: 2; font-size: 12px; font-weight: 400; color: var(--muted); }
+}

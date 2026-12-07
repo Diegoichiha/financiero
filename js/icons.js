@@ -5,6 +5,7 @@ const P = {
   recurrentes: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 013-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 01-3 3H3"/>',
   creditos: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>',
   movimientos: '<path d="M7 7l10 10"/><path d="M17 8v9H8"/>',
+  extractos: '<path d="M8 20V5M8 5L4.5 8.5M8 5l3.5 3.5"/><path d="M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>',
   ingresos: '<path d="M7 17L17 7"/><path d="M8 7h9v9"/>',
   compromisos: '<path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/>',
   cuentas: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',

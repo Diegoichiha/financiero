@@ -26,6 +26,7 @@ const GLOSARIO = [
 const PESTAÑAS = [
   ['resumen', 'Resumen', 'Balance del mes o de la semana, gráficas y el presupuesto de fijos.'],
   ['plan', 'Plan del mes', 'Lo más importante: cuánto tienes, cuánto esperas, cuánto debes pagar y cuánto puedes gastar.'],
+  ['extractos', 'Extractos', 'Como el del banco: lo que entró y salió de cada cuenta, con su saldo, y los indicadores del mes o de la semana.'],
   ['recurrentes', 'Recurrentes', 'Los pagos que se repiten cada mes y su estado (pendiente o pagado).'],
   ['creditos', 'Créditos', 'La tarjeta (compras y cuotas) y el crédito del carro.'],
   ['movimientos', 'Gastos', 'Todo lo que gastas: mercado, domicilios, salidas, compras.'],

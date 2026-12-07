@@ -13,6 +13,7 @@ import { renderCompromisos } from './view-compromisos.js';
 import { renderPlan } from './view-plan.js';
 import { icon } from './icons.js';
 import { renderGuia } from './view-guia.js';
+import { renderExtractos } from './view-extractos.js';
 import { pantallaLogin, pantallaClave, post } from './login.js';
 import { switchTema, esOscuro } from './tema.js';
 import { botonMarca } from './marca.js';
@@ -20,6 +21,7 @@ import { botonMarca } from './marca.js';
 const TABS = [
   { id: 'resumen', n: 'Resumen', ico: 'resumen', eyebrow: 'Panorama', filtros: true, render: renderResumen },
   { id: 'plan', n: 'Plan del mes', ico: 'plan', eyebrow: 'Cuánto puedo gastar', render: renderPlan },
+  { id: 'extractos', n: 'Extractos', ico: 'extractos', eyebrow: 'Entradas y salidas', filtros: true, sinCentro: true, render: renderExtractos },
   { id: 'recurrentes', n: 'Recurrentes', ico: 'recurrentes', eyebrow: 'Cada mes', filtros: true, soloMes: true, render: renderRecurrentes },
   { id: 'creditos', n: 'Créditos', ico: 'creditos', eyebrow: 'Deudas', render: renderCreditos },
   { id: 'movimientos', n: 'Gastos', ico: 'movimientos', eyebrow: 'Día a día', filtros: true, render: renderMovimientos },
@@ -175,7 +177,8 @@ function renderFilters() {
       return c;
     })(), 'Incluir cuota del carro');
 
-  refs.filters.replaceChildren(...[nav, modo, centro, carro].filter(Boolean));
+  // Un extracto muestra todo lo que movió las cuentas: no se filtra por centro ni se le quita el carro.
+  refs.filters.replaceChildren(...[nav, modo, tab.sinCentro ? null : centro, tab.sinCentro ? null : carro].filter(Boolean));
 }
 
 function renderBanner() {

@@ -470,6 +470,15 @@ export function editarMov(m) {
   });
 }
 
+// Editar un ingreso (desde Ingresos o desde el extracto).
+export function editarIngreso(i) {
+  const f = ingresoForm(i);
+  modal('Editar ingreso', f.nodes, {
+    onSave: () => { const r = f.read(); if (typeof r === 'string') return r; updateIngreso(i.id, r); recordarCuenta('ingreso', r.fuente, r.cuentaId); hooks.rerender(); },
+    peligro: { label: 'Eliminar', fn: () => { delIngreso(i.id); hooks.rerender(); } },
+  });
+}
+
 const filtrosMov = { q: '', tipo: 'todos', soloPend: false, cuenta: '' };
 
 export function renderMovimientos(root) {
@@ -791,13 +800,6 @@ export function renderIngresos(root) {
     tabla(variables, 'No hay ingresos variables este mes. Agrega los trabajos que esperas cobrar.'));
 
   // ---- Pagos recibidos ----
-  const editar = (i) => {
-    const f = ingresoForm(i);
-    modal('Editar ingreso', f.nodes, {
-      onSave: () => { const r = f.read(); if (typeof r === 'string') return r; updateIngreso(i.id, r); recordarCuenta('ingreso', r.fuente, r.cuentaId); hooks.rerender(); },
-      peligro: { label: 'Eliminar', fn: () => { delIngreso(i.id); hooks.rerender(); } },
-    });
-  };
   const cPagos = h('section', { class: 'card' },
     h('div', { class: 'card-title' }, 'Pagos recibidos del mes'),
     pagos.length
@@ -806,7 +808,7 @@ export function renderIngresos(root) {
         h('tbody', {}, pagos.map((i) => h('tr', {},
           h('td', { class: 'num' }, dayShort(i.fecha), i.hora ? h('div', { class: 'card-sub num' }, i.hora) : null), h('td', {}, i.fuente, i.cuentaId && nombreCuenta(i.cuentaId) ? h('div', { class: 'card-sub' }, '↳ entró a ' + nombreCuenta(i.cuentaId)) : null), h('td', {}, centroNombre(i.centro)), h('td', { class: 'muted' }, i.nota),
           h('td', { class: 'r' }, money(i.monto)),
-          h('td', {}, h('button', { class: 'btn ghost icon', 'aria-label': 'Editar ' + i.fuente, onclick: () => editar(i) }, '✎'))))),
+          h('td', {}, h('button', { class: 'btn ghost icon', 'aria-label': 'Editar ' + i.fuente, onclick: () => editarIngreso(i) }, '✎'))))),
         h('tfoot', {}, h('tr', {}, h('td', { colspan: 4 }, 'Total recibido'), h('td', { class: 'r' }, money(sum(pagos))), h('td')))))
       : h('div', { class: 'muted' }, 'Aún no has registrado pagos recibidos en este mes.'),
     h('details', { class: 'extra' }, h('summary', {}, 'Registrar un pago recibido sin pasar por la tabla'),
