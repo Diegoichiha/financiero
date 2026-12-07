@@ -274,10 +274,23 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .paid-btn { width: 100%; justify-content: center; }
 .paid-btn.is-paid { border-color: color-mix(in srgb, var(--good) 50%, transparent); color: var(--good); font-weight: 600; }
 .rec-head { font-size: 12px; color: var(--muted); }
+/* ADDI en Recurrentes: la cuota del mes y debajo todas sus cuotas */
+.rec-addi { border-bottom: 1px solid var(--grid); padding-bottom: 10px; }
+.rec-addi:last-child { border-bottom: 0; padding-bottom: 0; }
+.rec-addi .rec-row { border-bottom: 0; }
+.cuotas-hist { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 0 44px; font-size: 12px; }
+.cuotas-hist span { border: 1px solid var(--grid); border-radius: 999px; padding: 2px 10px; color: var(--muted); white-space: nowrap; }
+.cuotas-hist span.ok { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+.cuotas-hist span.actual { font-weight: 650; border-color: var(--accent-2); }
+.cuotas-hist span.actual:not(.ok) { color: var(--ink); }
 @media (max-width: 860px) {
-  .rec-row { grid-template-columns: 28px 1fr 100px; }
+  /* En celular: casilla · nombre · ✎ y, debajo, cuenta, día, y el valor junto a su estado */
+  .rec-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .rec-row .acct, .rec-row .dia { grid-column: 2 / span 2; }
+  .rec-row .monto-cell { grid-column: 2; }
+  .rec-row > .btn.icon { grid-column: 3; grid-row: 1; justify-self: end; }
   .rec-head { display: none; }
+  .cuotas-hist { padding-left: 6px; }
 }
 
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 12px; align-items: end; }

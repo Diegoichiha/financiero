@@ -148,7 +148,7 @@ function modalCredito(c) {
 }
 
 // ---------- Compras en cuotas con ADDI ----------
-function modalAddi(existente) {
+export function modalAddi(existente) {
   const nueva = !existente;
   const a = existente || { id: uid(), concepto: '', fecha: todayISO(), valor: 0, cuotas: 3, cuota: 0, tasaMV: 0, primera: fechaCuotaAddi({ primera: todayISO() }, 2), categoria: 'otros-var' };
   const fConcepto = h('input', { type: 'text', value: a.concepto, placeholder: 'Ej. Celular, nevera, zapatos…' });

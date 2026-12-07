@@ -7,8 +7,9 @@ import {
   instancia, instancias, diasDe, pagosDe, conPago, nombrePago, quitarPendientes, incluirPlantilla, quitarPlantilla, fechaPlantilla, savePlantilla, delPlantilla, marcarPagado, ingresoMinimo,
   addMov, updateMov, delMov, addIngreso, updateIngreso, delIngreso, saveFuente, delFuente, save,
   planGasto, setEsperado, addEsperado, delEsperado, setCobros, cuentaSugerida, recordarCuenta,
-  tarjetaById, registrarCompraTarjeta, registrarCompraAddi, fechaCuotaAddi, gmfDe,
+  tarjetaById, registrarCompraTarjeta, registrarCompraAddi, fechaCuotaAddi, gmfDe, estadoAddi, cuentaDinero,
 } from './store.js';
+import { modalAddi } from './view-creditos.js';
 import { modal, confirmar, field, moneyInput, select, toast, copiar } from './ui.js';
 import { medidor } from './charts.js';
 import { extractoPagadoEn, corteDeFecha, pagoDeCorte, cuotaPmt } from './creditos.js';
@@ -114,11 +115,21 @@ export function renderRecurrentes(root) {
   const plantillas = state.data.plantillas.filter((pl) => state.centro === 'todos' || pl.centro === state.centro);
   const resumen = h('section', { class: 'card' });
 
+  // Compras en cuotas con ADDI que se están pagando en este mes: las que tienen cuota este mes y las recién hechas que empiezan a pagarse después.
+  const addis = state.centro !== 'todos' && state.centro !== 'creditos' ? [] : (state.data.addi || []).map((a) => {
+    const e = estadoAddi(a);
+    const c = e.cuotas.find((x) => x.fecha.slice(0, 7) === mes) || null;
+    const empieza = !c && (a.fecha || a.primera).slice(0, 7) <= mes && mes < a.primera.slice(0, 7);
+    return { a, e, c, empieza };
+  }).filter((x) => x.c || x.empieza);
+  const cuotasDelMes = () => addis.filter((x) => x.c).map((x) => ({ monto: x.c.mov ? x.c.mov.monto : x.c.monto, estado: x.c.pagada ? 'pagado' : 'pendiente' }));
+
   const stats = () => {
-    const inst = plantillas.flatMap((pl) => instancias(pl.id, mes));
+    const addi = cuotasDelMes();
+    const inst = [...plantillas.flatMap((pl) => instancias(pl.id, mes)), ...addi];
     const total = sum(inst);
     const pagado = sum(inst.filter((m) => m.estado === 'pagado'));
-    return { n: plantillas.filter((pl) => instancias(pl.id, mes).length).length, total, pagado, pend: total - pagado };
+    return { n: plantillas.filter((pl) => instancias(pl.id, mes).length).length, total, pagado, pend: total - pagado, addi: sum(addi) };
   };
   const pintarResumen = () => {
     const st = stats();
@@ -126,7 +137,7 @@ export function renderRecurrentes(root) {
       h('div', { class: 'row', style: { justifyContent: 'space-between', alignItems: 'flex-end' } },
         h('div', {}, h('div', { class: 'card-sub' }, 'Recurrentes de ' + monthName(mesIni)),
           h('div', { class: 'tile-value num' }, money(st.total)),
-          h('div', { class: 'card-sub num' }, `${st.n} de ${plantillas.length} incluidos · Pagado ${money(st.pagado)} · Por pagar ${money(st.pend)}`),
+          h('div', { class: 'card-sub num' }, `${st.n} de ${plantillas.length} incluidos${st.addi ? ` + ADDI ${money(st.addi)}` : ''} · Pagado ${money(st.pagado)} · Por pagar ${money(st.pend)}`),
           (() => {
             const mn = ingresoMinimo(mes);
             return h('div', { class: 'card-sub num' }, `Ingreso mínimo del mes (recurrentes + mercado): `, h('b', {}, money(mn.total)),
@@ -215,7 +226,7 @@ export function renderRecurrentes(root) {
           ? h('button', { class: 'btn ghost sm', title: 'Volver a seguir las compras de la tarjeta', onclick: () => { delete inst.montoManual; inst.monto = est; save(); hooks.rerender(); } }, `↻ Seguir tarjeta: ${money(est)}`)
           : h('span', { class: 'card-sub' }, `Según la tarjeta: ${money(est)}`))
         : null);
-    monto.addEventListener('change', () => { if (inst) { inst.monto = monto.getValue(); inst.montoManual = true; save(); pintarResumen(); } });
+    monto.addEventListener('change', () => { if (inst) cambiarMonto(inst, monto.getValue()); });
     const estado = inst
       ? h('button', { class: 'btn paid-btn' + (inst.estado === 'pagado' ? ' is-paid' : ''), title: inst.estado === 'pagado' ? 'Clic para volver a pendiente' : 'Marcar como pagado',
         onclick: () => { if (inst.estado === 'pagado') desmarcarPago(inst); else pagarMov(inst); } },
@@ -238,6 +249,48 @@ export function renderRecurrentes(root) {
       h('div', { class: 'dia' }, dia),
       montoCell, estado,
       h('button', { class: 'btn ghost icon', title: 'Editar en el catálogo', 'aria-label': 'Editar ' + pl.concepto, onclick: () => editarPlantilla(pl) }, '✎'));
+  }
+
+  // El valor del pago de este mes. Si ya estaba pagado desde una cuenta, la diferencia también se descuenta (o vuelve) a esa cuenta.
+  function cambiarMonto(m, valor) {
+    updateMov(m.id, { monto: valor, montoManual: true });
+    if (m.estado !== 'pagado') { pintarResumen(); return; }
+    const c = cuentaDinero(m.cuentaId);
+    if (c) toast(`${c.nombre} ahora tiene ${money(c.saldo)}`);
+    hooks.rerender();
+  }
+
+  // Una compra con ADDI: la cuota de este mes y, debajo, todas sus cuotas (el histórico).
+  function filaAddi({ a, e, c, empieza }) {
+    const mov = c && c.mov;
+    const monto = moneyInput(mov ? mov.monto : a.cuota, { class: 'mny', 'aria-label': 'Monto de la cuota de ' + a.concepto });
+    monto.disabled = !mov;
+    monto.addEventListener('change', () => { if (mov) cambiarMonto(mov, monto.getValue()); });
+    const estado = mov
+      ? h('button', { class: 'btn paid-btn' + (c.pagada ? ' is-paid' : ''), title: c.pagada ? 'Clic para volver a pendiente' : `Marcar pagada la cuota ${c.n} de ${a.cuotas}`,
+        onclick: () => { if (c.pagada) desmarcarPago(mov); else pagarMov(mov); } },
+      c.pagada ? `Pagado ✓ ${dayShort(mov.fecha)}` : 'Marcar pagado')
+      : h('span', { class: 'muted' }, empieza ? `Empieza ${dayShort(a.primera)}` : c.pagada ? 'Pagada ✓' : 'Por venir');
+    const cuenta = mov && c.pagada ? nombreCuenta(mov.cuentaId) : '';
+    return h('div', { class: 'rec-addi' },
+      h('div', { class: 'rec-row' },
+        h('span'),
+        h('div', { class: 'nm' }, a.concepto,
+          h('small', {}, [c ? `Cuota ${c.n} de ${a.cuotas}` : `${a.cuotas} cuotas`, e.terminada ? 'ya terminaste de pagar' : `${e.restantes === 1 ? 'falta 1' : `faltan ${e.restantes}`} por pagar`].join(' · '))),
+        h('div', { class: 'acct' }, cuenta ? h('span', {}, 'Pagada con ' + cuenta) : h('span', { class: 'muted' }, '—')),
+        h('div', { class: 'dia num' }, 'Día ' + Number(a.primera.slice(8))),
+        h('div', { class: 'monto-cell' }, monto),
+        estado,
+        h('button', { class: 'btn ghost icon', title: 'Editar la compra', 'aria-label': 'Editar la compra ' + a.concepto, onclick: () => modalAddi(a) }, '✎')),
+      h('div', { class: 'cuotas-hist num', 'aria-label': 'Cuotas de ' + a.concepto }, e.cuotas.map((q) => h('span', { class: (q.pagada ? 'ok' : '') + (c && q.n === c.n ? ' actual' : '') },
+        `${q.pagada ? '✓ ' : ''}${q.n} de ${a.cuotas} · ${dayShort(q.pagada && q.mov ? q.mov.fecha : q.fecha)} · ${money(q.mov ? q.mov.monto : q.monto)}`))));
+  }
+
+  if (addis.length) {
+    bloques.push(h('section', { class: 'card rec-group' },
+      h('h3', {}, 'ADDI · compras en cuotas', h('span', { class: 'muted' }, 'se quedan aquí mientras las pagas')),
+      h('div', { class: 'rec-row rec-head' }, h('span'), h('span', {}, 'Compra'), h('span', {}, 'Pago'), h('span', {}, 'Día'), h('span', {}, 'Cuota'), h('span', {}, 'Estado'), h('span')),
+      addis.map(filaAddi)));
   }
 
   root.replaceChildren(h('div', { class: 'stack' },
